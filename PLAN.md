@@ -74,6 +74,8 @@ Start with the existing public dashboard. Phase 1D review continues in parallel.
 
 ### 1E.4 — Section performance and delay history
 
+**Implemented 18 December 2026** — [Section performance, timetable checks and history](PHASE_1E4.md). Four sections, unassigned runs, observed versus scheduled grouping, completed stops and daily delay charts. The combined train history provides station samples. Separate station-only history was not required. Next is Phase 1E.5 acceptance.
+
 - Apply the four existing monitoring groups in both views. Count distinct runs once in division totals. Show unassigned runs and missing reports. Distinguish the section of the latest observation from the scheduled section.
 - Calculate running time lost as observed elapsed time minus scheduled elapsed time. Calculate recovery as entry delay minus exit delay. Calculate excess halt as observed dwell minus scheduled dwell, showing only positive excess. Use comparable observed events and show missing inputs explicitly.
 - Evaluate `/api/v1/train/delay_history` and `/api/v1/train/station_delays` for user-selected historical comparisons. Verify period, sample size and granularity before offering trends. Keep public-source results separate from official performance returns.

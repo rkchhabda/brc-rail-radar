@@ -178,3 +178,22 @@ body.wall #right-panel{width:270px}
 #hub .observed,#hub td button{color:#85f3df;font-weight:700}
 #hub .forecast{color:#ffce81}
 @media(max-width:680px){#hub{padding:.55rem;font-size:.83rem}#hub td:first-child{max-width:7rem}#hub table{font-size:.82rem}}
+
+#open-perf{display:block;margin:0 0 .45rem;background:#20405b}
+#perf{width:min(1060px,97vw);max-height:94dvh;padding:1rem;background:#0e202d;color:#eef8ff;border:1px solid #496477;border-radius:12px}
+#perf::backdrop{background:#020a11b8}
+#perf .pbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.45rem}
+#perf p,#perf small{color:#b4cad8;font-size:.86rem;margin:.5rem 0}
+#perf h3{margin:.75rem 0 .3rem;font-size:1rem}
+#perf table{width:100%;border-collapse:collapse;font-size:.9rem;font-variant-numeric:tabular-nums}
+#perf th,#perf td{text-align:right;border-bottom:1px solid #274452;padding:.32rem;white-space:nowrap}
+#perf th{background:#203b4e}
+#perf th:first-child,#perf td:first-child{text-align:left}
+#perf td button{padding:.18rem .48rem;color:#97f4e3}
+#pbody{overflow:auto;max-height:50dvh;margin-bottom:.6rem}
+#history,#hstation{margin:.55rem 0}
+#history .bars{display:flex;align-items:end;gap:4px;height:76px;background:#091621;padding:.4rem}
+#history .bars span{flex:1;max-width:48px}
+#history summary{color:#9fe9e1;cursor:pointer}
+#perf:has(#hstation:not([hidden])) #pbody{max-height:34dvh}
+#perf td button[data-openrun]{color:#b4cad8;font-weight:400}

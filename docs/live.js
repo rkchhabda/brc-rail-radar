@@ -180,3 +180,41 @@ export function boardReading(e,code,events,report,now) {
   const expected=done===false && at>stamp && at>now ? at : undefined
   return {stamp,platform,actual,expected,delta:actual==null?undefined:Math.round((actual-tt)/60000)}
 }
+
+export async function delayHistory(number, fetchImpl=fetch, now=Date.now()) {
+  if (!/^\d{5}$/.test(number)) throw new Error('Invalid train number')
+  const key='history/'+number
+  const hit=cache.get(key)
+  if(hit && now-hit.at<86400000) return hit
+  if(now-last<SPACING_MS) throw new Error('Wait a few seconds before checking again')
+  last=now
+  const res=await fetchImpl('https://lokox.devh.in/api/v1/train/'+number+'/delays?duration=1m',{
+    signal:AbortSignal.timeout(12000), credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'
+  })
+  if(!res.ok) throw new Error('History unavailable (HTTP '+res.status+')')
+  const result={at:now,series:historySeries(await res.json(),number,now)}
+  cache.set(key,result)
+  if(cache.size>30) cache.delete(cache.keys().next().value)
+  return result
+}
+
+export function historySeries(raw,number,now=Date.now()) {
+  const d=raw?.data??raw
+  if (d?.train_info?.train_number!==number || !d.history_by_station) throw new Error('Unverified train history')
+  const result=new Map(), today=new Date(now+19800000).toISOString().slice(0,10)
+  for(const [code,list] of Object.entries(d.history_by_station)) {
+    if (!Array.isArray(list) || !/^[A-Z0-9]{2,6}$/.test(code)) continue
+    const values=new Map()
+    for(const row of list) {
+      const date=row?.date, v=row?.delay_min
+      if(!/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(date)) ||
+          new Date(date).toISOString().slice(0,10)!==date || date>today ||
+          !Number.isFinite(v) || v<0 || v>1440) continue
+      values.set(date,values.has(date)?null:v)
+    }
+    const samples=[...values].filter(([,v])=>v!==null).sort(([a],[b])=>a.localeCompare(b))
+    if(samples.length) result.set(code,samples)
+  }
+  if(!result.size) throw new Error('No dated delay samples')
+  return result
+}

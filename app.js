@@ -1,6 +1,6 @@
-import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, checkedDistances, performanceFor, averageKmh } from './sim.js?v=1e3'
-import { reportKey, PROVIDER, hubs, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=1e3'
-import { LiveDataManager } from './live-manager.js?v=1e3'
+import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, durationMatch, performanceSummary, checkedDistances, performanceFor, averageKmh } from './sim.js?v=1e4'
+import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=1e4'
+import { LiveDataManager } from './live-manager.js?v=1e4'
 import { MAIN_SECTIONS, MONITORING_GROUPS } from './network-config.js'
 
 const $ = id => document.getElementById(id)
@@ -367,6 +367,7 @@ function frame(force) {
     lastInfo = performance.now()
     renderInfo()
     if ($('hub').open) drawBoard()
+    if ($('perf').open) drawPerformance()
     updateManagementAndDashboard()
     drawReported()
   }
@@ -754,7 +755,7 @@ function bindControls() {
   for (const [list, items] of [['stationlist', st], ['trainlist', tr]]) for (const [k, v] of items) { const o = document.createElement('option'); o.value = k; o.label = v; $(list).append(o) }
   search('stationq', st, pickStation); search('trainq', tr, pickTrain)
   document.addEventListener('keydown', e => {
-    if ($('hub').open) return
+    if ($("hub").open || $("perf").open) return
     if (e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'Escape' && e.target.matches('input,select,textarea'))) return
     const key = e.key.toLowerCase()
     if (key === 'b') toggleSidebar()
@@ -1030,4 +1031,136 @@ function drawBoard() {
   const status=!live?'Replay · timetable only':feed?.message || (feed?.at?'Checked '+time(feed.at):'Check live station for updates')
   const message=isoDate(day)+' · '+time(ms)+' IST · '+status+' · '+covered+'/'+total+' events with actual or expected times'
   if($('hub-state').textContent!==message) $('hub-state').textContent=message
+}
+
+
+const groupLabel=id=>id==='other'?'Unassigned':id?'Sec '+id.slice(-1):'Division'
+const groupIds=['',...Object.keys(corridors),'other']
+const groupsOf=leg=>Object.keys(corridors).filter(id=>matchesGroup(id,leg))
+const groupText=ids=>ids.map(groupLabel).join(' / ')||'Unassigned'
+const minutesText=s=>s==null?'—':String(Math.round(s/6)/10)
+function perfItems() {
+  const {day,tod}=istParts(simNow())
+  const items=[]
+  const seen=new Set()
+  for(const leg of legs){
+    const run=legState(leg,day,tod)
+    if(!run) continue
+    const n=leg[0], variant=leg[13], key=reportKey(n,run.originDay,PROVIDER,variant)
+    if(seen.has(key)) continue
+    seen.add(key)
+    const report=live && (liveReports.get(key)?.report ?? liveReports.get(reportKey(n,run.originDay,PROVIDER,''))?.report)
+    const fresh=!!(report && !ageReport(report).old && !report.cancelled && !report.diverted && report.latest)
+    const service=legs.filter(l=>l[0]===n && l[13]===variant)
+    const metrics=performanceFor(service,distances,fresh?report:null,run.originDay)
+    const segment=metrics.latest
+    const groups=groupsOf(leg)
+    const observed=segment?groupsOf([n,segment.a,segment.b]):[]
+    items.push({n,variant,day:run.originDay,groups,observed,segment,halts:metrics.halts,fresh,
+      route:leg[1]+'–'+leg[2],status:!live?'Replay':report?.cancelled?'Cancelled':report?.diverted?'Diverted':
+        report?.old?'Stale':!fresh?'No report':!segment?'No matched interval':fmtTime(segment.at).slice(0,5)})
+  }
+  return items
+}
+function drawPerformance() {
+  if(!$('perf').open) return
+  const observedBasis=$('pbasis').value==='observed'
+  const items=perfItems(), selected=$('pgroup').value
+  if(observedBasis) for(const item of items) item.groups=item.observed
+  const summary=groupIds.map(id=>{
+    const x=performanceSummary(items,id)
+    return `<tr><td><button data-pgroup="${id}" class="${id===selected?'on':''}">${groupLabel(id)}</button></td>
+      <td>${x.rows.length}</td><td>${x.missing}</td><td>${x.matched}</td>
+      <td>${minutesText(x.loss)}</td><td>${minutesText(x.gain)}</td><td>${minutesText(x.recovered)}</td><td>${minutesText(x.added)}</td></tr>`
+  }).join('')
+  const rows=performanceSummary(items,selected).rows
+  const detail=rows.map(({n,day,route,segment:s,status,observed})=>
+    `<tr><td><button data-htrain="${esc(n)}">${esc(n)}</button> ${isoDate(day)}</td><td>${esc(route)}</td>
+    <td>${s?esc(s.a+'–'+s.b)+' · '+groupText(observed):'—'}</td><td>${live&&!s?`<button data-openrun="${esc(n)}" data-oday="${day}" title="Open train to request report">${status} ↗</button>`:status}</td>
+    <td>${minutesText(s?.scheduled)}${s&&durationMatch(n,s)?' ✓':''}</td><td>${minutesText(s?.actual)}</td>
+    <td>${minutesText(s?.gain)}</td><td>${minutesText(s?.recovery)}</td></tr>`).join('')
+  const halts=rows.flatMap(x=>x.halts.map(h=>({...h,n:x.n}))).sort((a,b)=>b.excess-a.excess)
+  const stopRows=halts.map(h=>`<tr><td>${esc(h.code)}</td><td>${esc(h.n)}</td><td>${fmtTime(h.at)}</td><td>${minutesText(h.scheduled)}${durationMatch(h.n,h,true)?' ✓':''}</td><td>${minutesText(h.actual)}</td><td>${minutesText(h.excess)}</td></tr>`).join('')
+  const content=`<p>All active services · ${live?'Current IST':'Replay · reports disabled'} · Minutes · Shared routes appear in both sections. Unassigned includes unmatched endpoints${observedBasis?' and missing observations':''}. Division counts each dated run once.</p>
+    <table><thead><tr><th>${observedBasis?'Observed':'Scheduled'}</th><th>Runs</th><th>No usable report</th><th>Matched</th><th>Lost</th><th>Gained</th><th>Recovered</th><th>Delay added</th></tr></thead><tbody>${summary}</tbody></table>
+    <h3>${groupLabel(selected)} · Last completed interval per active train</h3>
+    <p>Click a train to select it for history. Positive gain means faster running. Positive recovery means less delay. ✓ Duration matches a second timetable extraction.</p>
+    <table><thead><tr><th>Train · origin date</th><th>Scheduled leg</th><th>Observed leg</th><th>End IST / status</th><th>TT</th><th>Actual</th><th>Gain</th><th>Recovery</th></tr></thead><tbody>${detail||'<tr><td colspan="8">No active runs.</td></tr>'}</tbody></table>
+    <h3>Station detention · completed stops of these runs</h3>
+    ${halts.length?`<table><thead><tr><th>Station</th><th>Train</th><th>Dep IST</th><th>TT</th><th>Actual</th><th>Excess</th></tr></thead><tbody>${stopRows}</tbody></table>`:'<p>No comparable stops. Check an individual live train report from the map.</p>'}`
+  if($('pbody')._last!==content){$('pbody').innerHTML=content;$('pbody')._last=content}
+}
+let historyResult, historyRevision=0
+function resetHistory(){
+  historyRevision++
+  historyResult=null
+  $('hstation').hidden=true
+  $('history').textContent=live?'Select a train and request its station delay history.':'Replay · history disabled'
+  $('phistory').disabled=!live
+}
+for(const id of groupIds) $('pgroup').add(new Option(groupLabel(id),id))
+$('open-perf').onclick=()=>{
+  if(!data) return
+  $('pgroup').value=$('section').value
+  $('pnumber').value=selTrain
+  resetHistory()
+  $('perf').showModal()
+  $('pbody').scrollTop=0
+  drawPerformance()
+}
+$('pclose').onclick=()=>$('perf').close()
+$('perf').onclose=resetHistory
+$('pnumber').oninput=resetHistory
+$('pbasis').onchange=$('pgroup').onchange=drawPerformance
+$('pbody').onclick=e=>{
+  const t=e.target.closest('button')
+  if(!t) return
+  if(t.hasAttribute('data-pgroup')) { $('pgroup').value=t.dataset.pgroup; drawPerformance() }
+  if(t.dataset.openrun){
+    $('perf').close()
+    selectedDays.set(t.dataset.openrun,+t.dataset.oday)
+    pickTrain(t.dataset.openrun)
+  }
+  if(t.dataset.htrain) {
+    $('pnumber').value=t.dataset.htrain
+    resetHistory()
+    $('phistory').focus()
+  }
+}
+function drawHistory(){
+  const code=$('hstation').value, points=historyResult.series.get(code)
+  const values=points.map(p=>p[1]), max=Math.max(1,...values)
+  const mean=(values.reduce((a,b)=>a+b,0)/values.length).toFixed(1)
+  const bins=[0,0,0,0]
+  for(const v of values) bins[v===0?0:v<=10?1:v<=30?2:3]++
+  const bars=points.map(([date,v])=>`<span tabindex="0" aria-label="${date} · ${v} minutes" title="${date} · ${v} min" style="height:${Math.max(4,100*v/max)}%;background:${v===0?'#62dcbf':v<=10?'#90caff':v<=30?'#ffcd76':'#ff8585'}"></span>`).join('')
+  $('history').innerHTML=`<strong>${esc($('pnumber').value)} · ${esc(code)} · ${points.length} dates · Mean delay ${mean} min</strong>
+    <p>Zero ${bins[0]} · 1–10 min ${bins[1]} · 11–30 min ${bins[2]} · Over 30 min ${bins[3]} · Peak ${Math.max(...values)} min</p>
+    <div class="bars">${bars}</div><div class="pbar">${points[0][0]}<span>${points.at(-1)[0]}</span></div>
+    <details><summary>Daily values · available samples only</summary>${points.map(([date,v])=>`<div>${date} · ${v} min</div>`).join('')}</details>`
+}
+$('hstation').onchange=drawHistory
+$('phistory').onclick=async()=>{
+  if(!live) return
+  resetHistory()
+  const n=$('pnumber').value, rev=historyRevision
+  if(!data.trains[n]) { $('history').textContent='Select a mapped train number.';return }
+  $('phistory').disabled=true
+  $('history').textContent='Checking Loko · one month requested…'
+  try {
+    const result=await delayHistory(n)
+    if(rev!==historyRevision || !live) return
+    const codes=[...result.series.keys()].filter(c=>Object.hasOwn(data.stations,c))
+    if(!codes.length) throw new Error('No matching station history')
+    historyResult=result
+    const select=$('hstation')
+    select.replaceChildren(...codes.map(c=>new Option(c+' · '+data.stations[c][2],c)))
+    select.value=codes.includes(selStation)?selStation:codes.includes('BRC')?'BRC':codes[0]
+    select.hidden=false
+    drawHistory()
+  } catch(err) {
+    if(rev===historyRevision) $('history').textContent=err.message
+  } finally {
+    if(rev===historyRevision) $('phistory').disabled=false
+  }
 }

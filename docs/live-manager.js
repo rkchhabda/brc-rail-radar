@@ -1,4 +1,4 @@
-import { requestLive, readLive, reportKey, PROVIDER } from './live.js?v=1e3'
+import { requestLive, readLive, reportKey, PROVIDER } from './live.js?v=1e4'
 
 export class LiveDataManager {
   constructor() {

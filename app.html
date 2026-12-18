@@ -26,6 +26,7 @@
   <nav id="side">
     <button id="side-toggle" type="button" aria-label="Collapse sidebar" title="Collapse sidebar (B)">‹</button>
     <button id="open-board">Arrival &amp; departure boards</button>
+    <button id="open-perf">Section performance</button>
     <label>Map mode
       <select id="mode"><option value="geo">Geographical</option><option value="schematic">Schematic (Control Office)</option></select>
     </label>
@@ -105,6 +106,7 @@
   <span id="health"></span>
   <button id="full">Full screen</button>
 </footer>
+<dialog id="perf" aria-label="Section performance"><div class="pbar"><strong>Section performance</strong><select id="pbasis" aria-label="Section basis"><option value="schedule">Scheduled leg</option><option value="observed">Last observed interval</option></select><select id="pgroup" aria-label="Performance section"></select><button id="pclose">Close</button></div><div id="pbody"></div><div class="pbar"><input id="pnumber" list="trainlist" placeholder="Train number" aria-label="Train number" maxlength="5"><button id="phistory">Check delay history</button></div><select hidden id="hstation" aria-label="History station"></select><div id="history" role="status"></div><small>Loko · unofficial passenger reports · Not for train control</small></dialog>
 <dialog id="hub"><div class="hub-top"><strong>Arrivals &amp; departures</strong><button id="hub-close" aria-label="Close station board">✕</button></div>
 <div id="hub-tabs"></div><div class="hub-tools"><select id="hub-hours" aria-label="Hours ahead"><option value="1">Next hour</option><option value="3" selected>Next 3 hours</option><option value="6">Next 6 hours</option></select><select id="hub-type" aria-label="Events"><option value="">All events</option><option value="arr">Arrivals</option><option value="dep">Departures</option><option value="pass">Passes</option></select><button id="hub-live">Check live station</button></div>
 <p id="hub-state" role="status"></p><div id="hub-scroll"><table><thead><tr><th>Train</th><th>Event</th><th>TT</th><th>Actual</th><th>Expected</th><th>Δ min</th><th>PF</th><th>Report</th></tr></thead><tbody id="hub-rows"></tbody></table></div><small>IST · Includes previous hour · All sections · Loko / public timetable · Unofficial · Not for train control</small></dialog>
