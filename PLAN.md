@@ -6,13 +6,14 @@ What the program does now, what comes next, and how other railway data will be a
 
 | Area | State |
 |---|---|
-| Timetable data | WTT No. 99, Vadodara Division. Extracted automatically, **not yet reviewed** (provisional): 580 trains on the map (486 WTT, 94 TrainRadar fallback), 97 stations, 7,305 movement legs. |
+| Public website | [GitHub Pages](https://rkchhabda.github.io/brc-rail-radar/) uses a separate open timetable. At commit `207be2a` the snapshot contains 82 stations, 393 trains and 1,627 legs. |
+| Local timetable data | WTT No. 99, Vadodara Division. Extracted automatically, **not yet reviewed** (provisional): 580 trains on the map (486 WTT, 94 TrainRadar fallback), 97 stations, 7,305 movement legs. |
 | Map | Geographical map plus a schematic view for Surat–Vadodara, Vadodara–Ahmedabad and Vadodara–Godhra, with branches where the data connects. |
 | Program | One file, `BRCRailRadar.exe`, with three ways to view: app window, wall display and Windows screen saver. Runs on another PC with nothing to install. |
 | Live positions | One-off **unofficial** check per train on click (Loko / Where Is My Train). No automatic updates. |
 | Official systems | None connected. ICMS is not connected. |
 
-The rule that does not change: until the data is reviewed and the program is formally accepted, every screen shows **PROVISIONAL DATA — NOT FOR TRAIN CONTROL**.
+Keep the source and limitations visible. The public dashboard uses unofficial reports. The local timetable remains provisional. Neither display provides movement authority.
 
 ---
 
@@ -28,6 +29,57 @@ The display is only as good as the timetable behind it. Do this before the wall 
 6. **Mark reviewed data as verified.** The app already keeps WTT, fallback and reported sources apart. Add a *verified* state per train and section, so the banner can say which parts are reviewed.
 
 Done when: a sample check of 100 trains against the printed WTT shows no wrong times or days, and `DATA_GAPS.md` holds only items accepted as known limits.
+
+---
+
+## Phase 1E — Live reports, speed and sectional performance
+
+**Planned · next development work · 18 December 2026**
+
+Start with the existing public dashboard. Phase 1D review continues in parallel. Keep Phase 2 expansion and Phase 3 ICMS integration independent of this pilot. No change to the public snapshot, Windows executable or wall configuration is required for this planning update.
+
+### 1E.1 — Establish what the providers actually report
+
+1. Review the [Loko API documentation](https://loko.devh.in/docs) and the current flow through `live.js`, `live-manager.js` and `app.js`. Start with WIMT on `POST /api/v1/train/live/status`. Check Ixigo and RedBus separately through explicit user selections. Verify each provider identifier and response shape before enabling it. Never fan out requests on one click.
+2. For a selected train and origin date, compare a moving run, a halt and a train crossing midnight as examples become available. Record field paths, units, timestamps, nulls and evidence in `LIVE_DATA_AUDIT.md`. Distinguish documented, observed, derived and unverified fields. Capture no raw passenger or restricted records in Git. Use synthetic fixtures for repeatable tests.
+3. Explicitly check whether any provider returns instantaneous speed, how it is measured, its unit and observation time. Investigate coordinates, kilometre position, reported station, arrival, departure, pass, delay, cancellation, next station, platform and ETA. A field named speed, a station coordinate or an ETA alone cannot establish a current measurement.
+4. Keep requests user-initiated. Retain the 60-second client cache, minimum three-second spacing, timeout and backoff. Key requests, cached responses and displayed observations by provider, train number and origin date, plus variant where available. Ignore late responses after a selection change. Require separate provider permission for polling or server-side collection.
+
+**First deliverable** — A provider-by-field matrix, parser tests and a decision for each provider on whether measured speed can be displayed. Missing speed does not block sectional averages or station boards.
+
+### 1E.2 — Speed display and timing comparison
+
+| Display | Evidence and calculation | When unavailable |
+|---|---|---|
+| Current speed | A documented instantaneous measurement with known units, matching run, source and fresh observation time. Convert to km/h. Use GPS only when the provider confirms GPS provenance. | Show an em dash and reason. Never substitute maximum speed, delay, a halt flag or animation speed. |
+| Last section AVG | 3,600 × verified route km / elapsed seconds between an observed departure or pass at A and the next observed arrival or pass at B. Show endpoints, interval and age. | Suppress for an ambiguous path, missing distance, diversion, non-positive interval or estimated event. Label multi-section intervals separately. |
+| Scheduled AVG | Use scheduled times over the same verified route and endpoints. | Leave blank if the schedule or route is incomplete. |
+| EST or Off | EST is optional and requires a documented, validated model. Off hides speed labels. | Leave EST disabled until validated. |
+
+- Start in the selected-train panel. Provide a compact optional label on both maps. Show TT, reported time, signed difference, station, event, source and observation age together. Keep the existing maximum-speed field separate.
+- Define freshness from observed provider cadence before enabling current speed. The existing 30-minute report threshold is unsuitable for instantaneous speed. A cache hit or recent fetch must never reset observation age. Preserve a genuine measured zero. Reject invalid units, future observations and stale readings.
+- Match visits by run, station sequence and event type. Normalise epoch seconds and milliseconds before comparison. Use full timestamps across IST midnight. Keep reported events separate from ETA, simulation and replay.
+
+### 1E.3 — Intermediate stations and station boards
+
+- Inspect `/api/v1/train/live/nostop` against `/api/v1/train/schedule` for BH–BRC in both directions. Determine whether each intermediate point has a reported pass, a prediction, a timetable entry or only a station name. Never infer an observed pass from geometry.
+- Pilot `/api/v1/station/live` and `/api/v1/station/schedule` at BRC and BH. Show departures, passes and arrivals where supported, with a selectable window, report time and coverage. Link station rows back to the correct dated train. Retain the offline schedule when a lookup fails.
+- Check route geometry and station coordinates where needed. Use reviewed route lengths along the actual alignment. Do not use endpoint straight-line distances for speed.
+
+### 1E.4 — Section performance and delay history
+
+- Apply the four existing monitoring groups in both views. Count distinct runs once in division totals. Show unassigned runs and missing reports. Distinguish the section of the latest observation from the scheduled section.
+- Calculate running time lost as observed elapsed time minus scheduled elapsed time. Calculate recovery as entry delay minus exit delay. Calculate excess halt as observed dwell minus scheduled dwell, showing only positive excess. Use comparable observed events and show missing inputs explicitly.
+- Evaluate `/api/v1/train/delay_history` and `/api/v1/train/station_delays` for user-selected historical comparisons. Verify period, sample size and granularity before offering trends. Keep public-source results separate from official performance returns.
+
+### 1E.5 — Acceptance and release
+
+- [ ] Unit tests cover real zero versus missing speed, stale data, units, reused train numbers, repeated stations, midnight, cancellations, ETA-only responses, timeouts and HTTP 429. Confirm that 15 km in 600 seconds gives 90 km/h AVG and a delay change from +12 to +5 gives seven minutes recovered.
+- [ ] Browser tests cover station → train → station, provider switching, all four sections, TOTAL, both maps, label modes, replay isolation and offline fallback. Check that no unattended report requests occur.
+- [ ] Verify at 1366×768, 1920×1080 and 4K. Check label overlap and readability with both panels expanded and collapsed. Confirm the timetable remains usable when reports fail.
+- [ ] Record results and unresolved fields in `PHASE_1E_REPORT.md`. Verify public build provenance and exclude private sources. Test the Windows build separately. Retain the previous working version for rollback.
+
+**Completion** — Every displayed value has a source or a reproducible calculation. Unsupported fields stay unavailable. An unattended deployment still requires the Phase 4 trial and applicable approval.
 
 ---
 
@@ -64,12 +116,12 @@ The program is ready for more data now: the **data file** described in README §
 
 ---
 
-## Phase 3: actual train running (official)
+## Phase 3: authorised movement data and source separation
 
 | Option | What it gives | Needed first |
 |---|---|---|
 | **ICMS export** (authorised) | Official actual arrival and departure times | Permission from the competent authority, an agreed export format, and a read-only link. No direct ICMS connection without approval. |
-| **Loko server-side access** (free on request) | Automatic unofficial positions for all trains | Written permission from Loko, a decision that unofficial data may appear on the wall, and clear labelling |
+| **Loko server-side access** (subject to agreement) | Unofficial updates within confirmed coverage and access terms | Written permission from Loko, a decision that unofficial data may appear on the wall, and clear labelling |
 | Click-to-check (exists now) | Unofficial check of one train | Nothing; already built |
 
 Whatever the source, actual positions must be drawn **separately** from scheduled positions. Never mix the two, and always label actual positions with their source and age.
@@ -93,7 +145,7 @@ Whatever the source, actual positions must be drawn **separately** from schedule
 ## Phase 5: control-office features (after acceptance)
 
 - Delay overlay when official actuals exist: colour by late, early or on time.
-- Conflict and occupancy views per block section, built from the schedule.
+- Time–distance diagrams for scheduled movements. A timetable cannot establish actual block occupancy.
 - Station board view for platform displays.
 - Printable train graph (time–distance chart) for a chosen section and hour.
 
