@@ -14,6 +14,7 @@
 - Packaged as one Windows program, `release\BRCRailRadar.exe` (13.1 MB, outside Git), built by `build_exe.ps1` from `desktop.py` and the app files. It has a menu, an app window, a full-screen wall display and a per-user Windows screen saver (install, restore and preview), and loads extra railway data files (`brc-rail-radar-snapshot/1`, README §3).
 - Exe checks (from a clean data folder): browser checks 28/28 pass. Good data files load and bad ones are rejected. The screen-saver commands `/s` and `/p` work, and `/s` closes on mouse input. Install and remove on a test registry key restore the previous settings. The app window closes cleanly.
 - README.md now covers the exe. The roadmap for other railway data and later phases is in PLAN.md.
+- Published to GitHub (public): https://github.com/rkchhabda/brc-rail-radar, holding code and documents only. The WTT PDFs, database, exe and screenshots stay private. The live demo at https://rkchhabda.github.io/brc-rail-radar/ is built by `build_site.py` from **open data only** (TrainRadar public timetable and OSM track), with no WTT data. It passed 11/11 browser checks on the live URL. The exe was rebuilt and passed 28/28 again.
 
 Open items: DATA_GAPS.md. Still pending from 1A: edition currency, the 18 printed-page anchors, the 663 sampled cells and the No. 98 allowance reference.
 
