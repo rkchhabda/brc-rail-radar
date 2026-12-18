@@ -1,0 +1,15 @@
+*.pdf
+*.sqlite*
+*.png
+*.log
+__pycache__/
+.venv/
+
+*.exe
+*.scr
+*.ico
+qa/
+build/
+release/
+browser-profile/
+feeds/

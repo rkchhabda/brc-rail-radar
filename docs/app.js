@@ -1,0 +1,476 @@
+import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState } from './sim.js'
+import { requestLive, readLive, isoDate } from './live.js'
+
+const $ = id => document.getElementById(id)
+const NS = 'http://www.w3.org/2000/svg'
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.append(e); return e }
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const fmtDate = ms => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).format(ms)
+const fmtTime = ms => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(ms)
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MAJOR = new Set(['ST', 'BH', 'BRC', 'ANND', 'ADI', 'GDA', 'ND', 'AKV', 'KIM', 'MYG', 'PRTN', 'CPN', 'DHG', 'SNSI', 'ET', 'CTD', 'DBO', 'BJU', 'BVC'])
+const COLORS = {
+  'Rajdhani': '#ff6b6b', 'Shatabdi': '#ffa94d', 'Vande Bharat': '#ff7ad9', 'Duronto': '#c792ff', 'Garib Rath': '#8ec9ff', 'Tejas': '#ffd43b',
+  'Amrit Bharat': '#f783ac', 'Superfast': '#ffd166', 'Mail/Express': '#63d3bc', 'MEMU': '#94d82d', 'DEMU': '#69db7c', 'EMU': '#94d82d',
+  'Passenger': '#b6c478', 'Special': '#f4a261', 'Freight': '#adb5bd'
+}
+const colorOf = c => COLORS[c] || '#9fb4c4'
+const VIEW = new URLSearchParams(location.search)
+const WALL = VIEW.get('view') === 'wall', SAVER = VIEW.has('saver')
+// Static site (GitHub Pages): no backend, data from snapshot.json next to the page.
+const STATIC = document.documentElement.dataset.site === 'static'
+let OPEN = false // set from the snapshot: public open-data timetable only, no WTT
+const LABEL = WALL ? 1.3 : 1 // larger train numbers on wall / screen-saver displays
+const FIT = WALL ? 0.72 : 0.8 // share of the screen used by the network when fitted
+if (WALL) document.body.classList.add('wall')
+
+// ---------------------------------------------------------------- state
+let data, legs = [], visible = [], measures = {}, project, mode = 'geo'
+let zoom = 1, dx = 0, dy = 0, W = 1000, H = 700
+let paused = false, rate = 1, live = true, base = Date.now(), epoch = performance.now()
+let selTrain = '', selStation = '', lastFrame = 0, lastInfo = 0, runs = new Map()
+const markers = new Map(), pins = new Map()
+const liveReports = new Map() // train -> { day, auto, status, report, error, cached }
+let infoHold = false
+const simNow = () => live ? Date.now() : base + (paused ? 0 : (performance.now() - epoch) * rate)
+const setSim = ms => { base = ms; epoch = performance.now(); live = false }
+
+// ---------------------------------------------------------------- geometry
+function geoProjection() {
+  const codes = Object.keys(data.stations)
+  const lons = codes.map(c => data.stations[c][0]), lats = codes.map(c => data.stations[c][1])
+  const lon0 = (Math.min(...lons) + Math.max(...lons)) / 2, lat0 = (Math.min(...lats) + Math.max(...lats)) / 2
+  const k = Math.cos(lat0 * Math.PI / 180) * 100
+  return ([lon, lat]) => [(lon - lon0) * k, -(lat - lat0) * 100]
+}
+
+// Schematic: three straight spines through Vadodara, positions by projection onto each spine.
+const SPINES = {
+  'Surat – Bharuch – Vadodara': { from: 'ST', to: 'BRC', p0: [-460, 0], p1: [0, 0] },
+  'Vadodara – Anand – Ahmedabad': { from: 'BRC', to: 'ADI', p0: [0, 0], p1: [420, 0] },
+  'Vadodara – Godhra': { from: 'BRC', to: 'GDA', p0: [0, 0], p1: [260, 220] }
+}
+function schematicPosition(code) {
+  const s = data.stations[code], spine = SPINES[s[4]]
+  if (!spine || !data.stations[spine.from] || !data.stations[spine.to]) return null
+  const g = geoProjection(), a = g(data.stations[spine.from]), b = g(data.stations[spine.to]), p = g(s)
+  const vx = b[0] - a[0], vy = b[1] - a[1]
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / (vx * vx + vy * vy)))
+  return [spine.p0[0] + (spine.p1[0] - spine.p0[0]) * t, spine.p0[1] + (spine.p1[1] - spine.p0[1]) * t]
+}
+
+function buildGeometry() {
+  measures = {}
+  const geo = geoProjection()
+  if (mode === 'geo') {
+    project = geo
+    for (const [k, pts] of Object.entries(data.paths)) measures[k] = measure(pts.map(geo))
+  } else {
+    const pos = {}
+    for (const c of Object.keys(data.stations)) { const p = schematicPosition(c); if (p) pos[c] = p }
+    project = null
+    for (const k of Object.keys(data.paths)) {
+      const [a, b] = k.split('-'), sa = data.stations[a]?.[4], sb = data.stations[b]?.[4]
+      // only along one spine, or meeting at Vadodara: never draw across the schematic
+      if (pos[a] && pos[b] && (sa === sb || a === 'BRC' || b === 'BRC')) measures[k] = measure([pos[a], pos[b]])
+    }
+    measures.__pos = pos
+  }
+}
+const stationXY = c => mode === 'geo' ? project(data.stations[c]) : measures.__pos[c]
+const toScreen = ([x, y]) => [x * zoom + dx, y * zoom + dy]
+
+// ---------------------------------------------------------------- drawing
+function filterLegs() {
+  const sec = $('section').value, fb = $('fallback').checked
+  visible = legs.filter(l => (fb || l[7] === 0) && (!sec || l[9] === sec) && measures[l[8]] && data.stations[l[1]] && data.stations[l[2]] && l[4] > l[3])
+}
+
+function drawStatic() {
+  buildGeometry(); filterLegs()
+  for (const id of ['land', 'rails', 'tracks', 'highlight', 'pins', 'traffic']) $(id).replaceChildren()
+  markers.clear(); pins.clear()
+  if (mode === 'geo') {
+    for (const ring of data.basemap.land) el('path', { d: 'M' + ring.map(p => project(p).map(v => v.toFixed(1)).join(',')).join('L') + 'Z' }, $('land'))
+    const d = data.basemap.rails.map(l => 'M' + l.map(p => project(p).map(v => v.toFixed(1)).join(',')).join('L')).join('')
+    el('path', { d }, $('rails'))
+  }
+  const keys = new Set(visible.map(l => l[8]))
+  for (const k of keys) {
+    const m = measures[k]
+    if (mode === 'schematic') {
+      // two direction lanes
+      const [p, q] = [m.pts[0], m.pts[m.pts.length - 1]], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1
+      const nx = -(q[1] - p[1]) / len * 4, ny = (q[0] - p[0]) / len * 4
+      for (const s of [1, -1]) el('path', { class: 'lane', d: `M${p[0] + nx * s},${p[1] + ny * s}L${q[0] + nx * s},${q[1] + ny * s}` }, $('tracks'))
+    } else el('path', { d: 'M' + m.pts.map(p => p.map(v => v.toFixed(1)).join(',')).join('L') }, $('tracks'))
+  }
+  const codes = new Set(visible.flatMap(l => [l[1], l[2]]))
+  for (const c of codes) {
+    const g = el('g', { class: MAJOR.has(c) ? 'major' : 'minor', 'data-code': c }, $('pins'))
+    el('circle', { r: MAJOR.has(c) ? 6 : 4 }, g)
+    const t = el('text', { x: 8, y: -7 }, g); t.textContent = MAJOR.has(c) ? c : c
+    el('title', {}, g).textContent = `${data.stations[c][2]} (${c})`
+    g.addEventListener('click', e => { e.stopPropagation(); pickStation(c) })
+    pins.set(c, g)
+  }
+  $('note').textContent = mode === 'geo'
+    ? `${codes.size} stations · ${keys.size} mapped links · positions interpolated between scheduled timing points only`
+    : `Schematic: ST–BRC–ADI and BRC–GDA spines, direction lanes. Branch lines are shown in geographical mode.`
+  if (!fitted) fit()
+  else place()
+  highlight()
+}
+let fitted = false
+function fit() {
+  const pts = [...pins.keys()].map(stationXY).filter(Boolean)
+  if (!pts.length) return
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1])
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+  zoom = Math.min(W / Math.max(1, x1 - x0), H / Math.max(1, y1 - y0)) * FIT
+  dx = W / 2 - (x0 + x1) / 2 * zoom; dy = H / 2 - (y0 + y1) / 2 * zoom
+  fitted = true; place()
+}
+function place() {
+  $('world').setAttribute('transform', `translate(${dx} ${dy}) scale(${zoom})`)
+  $('map').classList.toggle('zoomed', zoom > fitZoom() * 2.2)
+  for (const [c, g] of pins) { const p = stationXY(c); if (p) { const [x, y] = toScreen(p); g.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`) } }
+  drawReported()
+  frame(true)
+}
+const fitZoom = () => { const pts = [...pins.keys()].map(stationXY).filter(Boolean); if (!pts.length) return 1; const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return Math.min(W / Math.max(1, Math.max(...xs) - Math.min(...xs)), H / Math.max(1, Math.max(...ys) - Math.min(...ys))) * FIT }
+
+function highlight() {
+  $('highlight').replaceChildren()
+  for (const [c, g] of pins) g.classList.toggle('sel', c === selStation)
+  if (!selTrain) return
+  for (const k of new Set(visible.filter(l => l[0] === selTrain).map(l => l[8]))) {
+    const m = measures[k]; if (!m) continue
+    el('path', { d: 'M' + m.pts.map(p => p.map(v => v.toFixed(1)).join(',')).join('L') }, $('highlight'))
+  }
+}
+
+// ---------------------------------------------------------------- animation
+function marker(n, leg) {
+  const g = el('g', { 'data-number': n }, $('traffic'))
+  el('line', { x1: 0, y1: 0, x2: 0, y2: 0 }, g)
+  el('path', { class: 'arrow', d: 'M-5,-4.5 L7,0 L-5,4.5 Z' }, g)
+  const lab = el('g', { class: 'lab' }, g)
+  const cat = data.trains[n]?.category
+  el('rect', { x: -30, y: -12, width: 60, height: 24, rx: 6, fill: colorOf(cat) }, lab)
+  const t = el('text', { 'text-anchor': 'middle', y: 6 }, lab); t.textContent = n
+  el('title', {}, g).textContent = `${n} ${data.trains[n]?.name || ''}`
+  g.addEventListener('click', e => { e.stopPropagation(); pickTrain(n) })
+  markers.set(n, g)
+  return g
+}
+
+function frame(force) {
+  const ms = simNow(), { day, tod } = istParts(ms)
+  runs = activeRuns(visible, day, tod)
+  const placed = []
+  const items = []
+  for (const [n, r] of runs) {
+    const m = measures[r.leg[8]]
+    const reversed = [r.leg[1], r.leg[2]].sort()[0] !== r.leg[1]
+    let p = along(m, r.f, reversed)
+    let [x, y] = toScreen([p.x, p.y])
+    if (mode === 'schematic') {
+      // lane offset: perpendicular to direction of travel
+      const off = 6 * zoom / Math.max(zoom, 1)
+      x += Math.cos(p.angle + Math.PI / 2) * off; y += Math.sin(p.angle + Math.PI / 2) * off
+    }
+    items.push({ n, r, x, y, angle: p.angle })
+  }
+  items.sort((a, b) => a.y - b.y || a.x - b.x)
+  for (const it of items) {
+    let g = markers.get(it.n) || marker(it.n, it.r.leg)
+    // Label above the true position; push away from labels already placed.
+    let oy = -24 * LABEL
+    for (let tries = 0; tries < 6; tries++) {
+      const by = it.y + oy
+      if (!placed.some(b => Math.abs(b.x - it.x) < 62 * LABEL && Math.abs(b.y - by) < 25 * LABEL)) break
+      oy = (tries % 2 ? -24 - 26 * ((tries + 1) / 2 | 0) : 24 + 26 * (tries / 2 | 0)) * LABEL
+    }
+    placed.push({ x: it.x, y: it.y + oy })
+    g.setAttribute('transform', `translate(${it.x.toFixed(1)} ${it.y.toFixed(1)})`)
+    g.children[0].setAttribute('y2', oy + (oy < 0 ? 12 : -12) * LABEL)
+    const arrow = g.children[1]
+    arrow.setAttribute('transform', `rotate(${(it.angle * 180 / Math.PI).toFixed(1)})`)
+    arrow.style.display = it.r.halted ? 'none' : ''
+    g.children[2].setAttribute('transform', `translate(0 ${oy}) scale(${LABEL})`)
+    g.setAttribute('class', [it.r.leg[7] && !OPEN ? 'fb' : 'wtt', it.r.halted ? 'halt' : '', it.n === selTrain ? 'sel' : ''].join(' '))
+    if (it.n === selTrain) $('traffic').append(g)
+  }
+  for (const [n, g] of markers) if (!runs.has(n)) { g.remove(); markers.delete(n) }
+  const wtt = [...runs.values()].filter(r => r.leg[7] === 0).length
+  $('count').textContent = `${runs.size} active scheduled trains`
+  $('countsplit').textContent = OPEN ? 'public open-data timetable' : `${wtt} on WTT timings · ${runs.size - wtt} TrainRadar fallback`
+  $('simtime').textContent = `${live ? 'Current' : paused ? 'Paused' : 'Replay ' + rate + '×'} · ${fmtDate(ms)} ${fmtTime(ms)} IST`
+  const real = Date.now()
+  $('date').textContent = fmtDate(real); $('clock').textContent = fmtTime(real)
+  if (force || performance.now() - lastInfo > 1000) { lastInfo = performance.now(); renderInfo() }
+}
+
+function loop(t) {
+  if (t - lastFrame > 33) { lastFrame = t; frame() }
+  requestAnimationFrame(loop)
+}
+
+// ---------------------------------------------------------------- info panels
+function occurrences(n) {
+  // Each leg of the train placed on the calendar day nearest the simulated time.
+  const ms = simNow(), { day, tod } = istParts(ms), now = day * DAY + tod
+  const out = []
+  for (const l of visible.filter(l => l[0] === n)) {
+    let best = null
+    for (let j = -1; j <= 3; j++) {
+      const origin = day - j
+      if (!(l[6] & (1 << weekday(origin)))) continue
+      const abs = origin * DAY + l[3]
+      if (!best || Math.abs(abs - now) < Math.abs(best.abs - now)) best = { abs, origin }
+    }
+    if (best && Math.abs(best.abs - now) < DAY * 0.75) out.push({ l, s: best.abs, e: best.abs + (l[4] - l[3]), origin: best.origin })
+  }
+  return out.sort((a, b) => a.s - b.s)
+}
+
+function trainTimeline(n) {
+  const occ = occurrences(n), rows = []
+  for (const o of occ) {
+    const [, a, b, , , dwell, , src] = o.l
+    const last = rows[rows.length - 1]
+    if (last && last.code === a && (last.dep == null || Math.abs(last.dep - o.s) < 60)) last.dep = o.s
+    else rows.push({ code: a, arr: null, dep: o.s, kind: rows.length ? 'pass/stop' : 'first', src })
+    rows.push({ code: b, arr: o.e, dep: o.l[12] === 'pass' ? null : (dwell ? o.e + dwell : null), kind: o.l[12], src })
+  }
+  for (const r of rows) if (r.kind === 'pass/stop') r.kind = r.arr == null ? 'dep' : 'halt'
+  return rows
+}
+
+// ---------------------------------------------------------------- live reports (click only)
+function suggestedRunDay(n) {
+  // Run start date = local day at a station in view minus TrainRadar's day number there.
+  const t = data.trains[n] || {}, r = runs.get(n), { day } = istParts(simNow())
+  if (r) {
+    const local = r.originDay + Math.floor(r.leg[3] / DAY)
+    const off = t.tr_days?.[r.leg[1]] ?? t.tr_days?.[r.leg[2]]
+    return { day: local - (off ?? 0), auto: off !== undefined ? 'from TrainRadar day offset' : 'assumed same day (offset unknown)' }
+  }
+  return { day, auto: 'today (train not running in view)' }
+}
+function liveEntry(n) {
+  if (!liveReports.has(n)) { const s = suggestedRunDay(n); liveReports.set(n, { day: s.day, auto: s.auto, status: 'idle' }) }
+  return liveReports.get(n)
+}
+const minutes = d => d === undefined ? '' : (d > 0 ? '+' : '') + Math.round(d) + ' min'
+const istClock = ms => ms === undefined ? '' : fmtTime(ms)
+function liveSection(n, rows) {
+  const e = liveEntry(n), rep = e.report
+  let body = ''
+  if (e.status === 'loading') body = '<p class="hint">Checking…</p>'
+  else if (e.status === 'error') body = `<p class="live-err">${esc(e.error)}</p>`
+  else if (rep) {
+    const inView = new Set(rows.map(r => r.code))
+    const shown = rep.rows.filter(r => inView.has(r.code) || data.stations[r.code])
+    const lat = rep.latest
+    body = `<div class="live-box ${rep.old ? 'old' : ''}">
+      <dl><dt>Last update</dt><dd>${istClock(rep.stamp)} IST · ${Math.round(rep.ageMin)} min ago${rep.old ? ' · <b>OLD REPORT</b>' : ''}${e.cached ? ' · cached' : ''}</dd>
+      ${rep.cancelled ? '<dt>Status</dt><dd><b>Reported cancelled</b></dd>' : ''}
+      <dt>Reported at</dt><dd>${esc(rep.current || '—')}${rep.current && data.stations[rep.current] ? ' · ' + esc(data.stations[rep.current][2]) : ''}${rep.eta ? ' (estimated)' : ''}</dd>
+      ${lat ? `<dt>Latest event</dt><dd>${esc(lat.event)} ${esc(lat.code)} ${istClock(lat.at)}${lat.delay !== undefined ? ' · ' + (lat.delay ? minutes(lat.delay) + ' late' : 'on time') : ''}</dd>` : '<dt>Latest event</dt><dd>none reported yet</dd>'}
+      <dt>Run</dt><dd>${esc(rep.source || '')} → ${esc(rep.destination || '')} · started ${esc(rep.date)}</dd></dl>
+      ${shown.length ? `<table><tr><th>Station</th><th>Sch</th><th>Reported</th><th>Delay</th></tr>${shown.map(r => {
+        const obs = r.depObserved ? r.dep : r.arrObserved ? r.arr : undefined
+        const sch = r.depObserved ? r.schDep : r.arrObserved ? r.schArr : (r.schDep ?? r.schArr)
+        const est = obs === undefined ? (r.dep ?? r.arr) : undefined
+        return `<tr class="${r.code === rep.current ? 'now' : ''}"><td>${esc(r.code)}</td><td>${istClock(sch).slice(0, 5)}</td><td>${obs !== undefined ? '✓ ' + istClock(obs).slice(0, 5) : est !== undefined ? '<i>est ' + istClock(est).slice(0, 5) + '</i>' : ''}</td><td>${obs !== undefined ? minutes(r.depObserved ? r.delayDep : r.delayArr) : ''}</td></tr>`
+      }).join('')}</table>` : '<p class="hint">The report has no stations within this map.</p>'}</div>`
+  }
+  return `<h3>Live report <span class="tag fb">unofficial</span></h3>
+    <div class="live-ctl"><button data-live="check">${rep ? 'Check again' : 'Check live report'}</button>
+    <span>Run start <button data-live-day="-1" aria-label="Previous day">◀</button> <b>${esc(isoDate(e.day))}</b> <button data-live-day="1" aria-label="Next day">▶</button></span></div>
+    <p class="hint">${esc(e.auto)}. One request per click to Loko (Where Is My Train). Reported times are crowd-sourced, not official, and do not move the scheduled markers.</p>${body}`
+}
+async function checkLive(n) {
+  const e = liveEntry(n)
+  e.status = 'loading'; e.error = null; renderInfo()
+  try {
+    const res = await requestLive(n, e.day)
+    e.report = readLive(res.raw, n, e.day); e.cached = res.cached; e.status = 'ok'
+  } catch (err) {
+    e.status = 'error'; e.report = null
+    e.error = err?.name === 'TimeoutError' ? 'Live service did not respond in 12 s' : err?.name === 'TypeError' ? 'Live service unreachable (network)' : (err?.message || 'No report')
+  }
+  renderInfo(); drawReported()
+}
+function drawReported() {
+  const layer = $('reported'); layer.replaceChildren()
+  for (const [n, e] of liveReports) {
+    const rep = e.report, code = rep?.latest?.code || rep?.current
+    if (!rep || !code || rep.cancelled || rep.ageMin > 120) continue
+    const p = data.stations[code] && stationXY(code)
+    if (!p) continue
+    const [x, y] = toScreen(p)
+    const g = el('g', { class: 'rep' + (rep.old ? ' old' : ''), transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }, layer)
+    el('path', { d: 'M0,-9 L9,0 L0,9 L-9,0 Z' }, g)
+    const t = el('text', { x: 12, y: 18 }, g)
+    t.textContent = `${n} reported ${rep.latest ? rep.latest.event.slice(0, 3) + ' ' + istClock(rep.latest.at).slice(0, 5) : 'at ' + code}`
+    el('title', {}, g).textContent = `Live report (unofficial), updated ${istClock(rep.stamp)} IST`
+  }
+}
+
+function renderInfo() {
+  if (infoHold) return
+  const box = $('info')
+  if (selTrain) {
+    const n = selTrain, t = data.trains[n] || {}, r = runs.get(n)
+    const { day, tod } = istParts(simNow()), now = day * DAY + tod
+    let status = 'Not running at the simulated time'
+    if (r) {
+      const st = data.stations
+      status = r.halted ? `Halted at ${st[r.leg[2]][2]} (${r.leg[2]}) until ${hms(r.leg[4] + r.leg[5])}`
+        : `Running ${r.leg[1]} → ${r.leg[2]} · due ${r.leg[2]} ${hms(r.leg[4])}`
+    }
+    const rows = trainTimeline(n)
+    const srcs = new Set(visible.filter(l => l[0] === n).map(l => l[7]))
+    box.innerHTML = `<h2>${esc(n)}</h2><div>${esc(t.name || t.wtt_title || '')}</div>
+      <p><span class="tag" style="background:${colorOf(t.category)};color:#08131b">${esc(t.category || 'Category n/a')}</span>
+      ${srcs.has(0) ? '<span class="tag wtt">WTT provisional</span>' : ''}${srcs.has(1) ? (OPEN ? '<span class="tag fb">Public timetable (TrainRadar)</span>' : '<span class="tag fb">TrainRadar fallback</span>') : ''}</p>
+      <dl><dt>Status</dt><dd>${esc(status)}</dd>
+      ${r ? `<dt>Direction</dt><dd>${esc(r.leg[1])} → ${esc(r.leg[2])} (${esc(r.leg[9])})</dd><dt>Running days</dt><dd>${esc(r.leg[10])} · run day ${DAYS[weekday(r.originDay)]}</dd><dt>Evidence</dt><dd>${esc(r.leg[11])}</dd>` : ''}
+      ${t.wtt_days ? `<dt>WTT days</dt><dd>${esc(t.wtt_days)}</dd>` : ''}${t.load ? `<dt>Load (WTT, raw OCR)</dt><dd>${esc(t.load)}</dd>` : ''}
+      ${t.speed ? `<dt>Max speed</dt><dd>${esc(t.speed)}</dd>` : ''}${t.category_source ? `<dt>Category from</dt><dd>${esc(t.category_source)}</dd>` : ''}</dl>
+      <h3>Scheduled timing points in view</h3>
+      <table><tr><th>Station</th><th>Arr</th><th>Dep</th><th></th></tr>${rows.map(x => `<tr class="${x.kind === 'pass' ? 'pass' : ''} ${r && (x.code === r.leg[1] || x.code === r.leg[2]) ? 'now' : ''}">
+      <td><a data-st="${esc(x.code)}">${esc(x.code)}</a></td><td>${x.arr != null ? hms(x.arr) : ''}</td><td>${x.dep != null ? hms(x.dep) : ''}</td><td>${x.kind === 'pass' ? 'pass' : x.kind === 'halt' ? 'halt' : ''}${x.src ? ' · TR' : ''}</td></tr>`).join('')}</table>
+      ${liveSection(n, rows)}
+      <p class="hint">${OPEN ? 'Map positions are scheduled only, from the public TrainRadar timetable (not an official working timetable); legs are drawn only over mapped, connected track.' : 'Map positions are scheduled only. Unmatched WTT timing rows are omitted; legs are drawn only over mapped, connected track.'}</p>`
+  } else if (selStation) {
+    const c = selStation, s = data.stations[c]
+    const { day, tod } = istParts(simNow())
+    const board = stationBoard(visible, c, day, tod, 7200).slice(0, 40)
+    const fac = (data.facilities[c] || [])
+    box.innerHTML = `<h2>${esc(s[2])}</h2><div>${esc(c)} · ${esc(s[4])}</div>
+      <dl><dt>Coordinates</dt><dd>${s[1].toFixed(4)}, ${s[0].toFixed(4)} (TrainRadar / OSM)</dd>${OPEN ? '' : `<dt>WTT rows</dt><dd>${s[3] || 'not matched in WTT'}</dd>`}</dl>
+      <h3>Next 2 hours (scheduled)</h3>
+      ${board.length ? `<table><tr><th>Time</th><th>Train</th><th></th><th>From/To</th></tr>${board.map(e => `<tr class="${e.type === 'pass' ? 'pass' : ''}">
+      <td>${hms(e.abs)}</td><td><a data-tr="${esc(e.number)}">${esc(e.number)}</a>${e.src ? ' <span class="tag fb">TR</span>' : ''}</td><td>${e.type === 'dep' ? 'Dep' : e.type === 'pass' ? 'Pass' : 'Arr' + (e.dwell ? ' +' + Math.round(e.dwell / 60) + 'm' : '')}</td><td>${esc(e.other)}</td></tr>`).join('')}</table>` : '<p class="hint">No scheduled events in the next two hours for the current filters.</p>'}
+      ${fac.length ? `<h3>WTT reference lines (unreviewed)</h3>${fac.map(f => `<p class="hint">p.${esc(f.page)} · ${esc(f.category)}: ${esc(f.text)}</p>`).join('')}` : ''}`
+  }
+}
+
+function pickTrain(n) {
+  selTrain = n; selStation = ''; $('trainq').value = n; $('stationq').value = ''
+  highlight(); frame(true)
+}
+function pickStation(c) {
+  if (!data.stations[c]) return
+  selStation = c; selTrain = ''; $('stationq').value = c; $('trainq').value = ''
+  highlight(); frame(true)
+}
+
+// ---------------------------------------------------------------- controls
+function bindControls() {
+  const svg = $('map')
+  const resize = () => { const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); if (fitted) place() }
+  new ResizeObserver(resize).observe(svg); resize()
+  const scale = (f, cx = W / 2, cy = H / 2) => { const nz = Math.max(fitZoom() * 0.5, Math.min(fitZoom() * 40, zoom * f)), k = nz / zoom; dx = cx - (cx - dx) * k; dy = cy - (cy - dy) * k; zoom = nz; place() }
+  $('zin').onclick = () => scale(1.5); $('zout').onclick = () => scale(1 / 1.5); $('zfit').onclick = fit
+  svg.addEventListener('wheel', e => { e.preventDefault(); const r = svg.getBoundingClientRect(); scale(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top) }, { passive: false })
+  let drag = null
+  svg.addEventListener('pointerdown', e => { if (e.target.closest('#traffic g,#pins g')) return; drag = [e.clientX, e.clientY]; svg.setPointerCapture(e.pointerId); svg.classList.add('drag') })
+  svg.addEventListener('pointermove', e => { if (!drag) return; dx += e.clientX - drag[0]; dy += e.clientY - drag[1]; drag = [e.clientX, e.clientY]; place() })
+  const end = () => { drag = null; svg.classList.remove('drag') }
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end)
+  $('pause').onclick = () => { setSim(simNow()); paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; $('pause').classList.toggle('on', paused) }
+  $('live').onclick = () => { live = true; paused = false; rate = 1; $('speed').value = '1'; $('replay').value = ''; $('pause').textContent = 'Pause'; $('pause').classList.remove('on') }
+  $('speed').onchange = () => { setSim(simNow()); rate = Number($('speed').value) }
+  $('replay').onchange = () => { if ($('replay').value) { const v = $('replay').value; setSim(Date.parse((v.length === 16 ? v + ':00' : v) + '+05:30')) } }
+  $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+  document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen' })
+  $('mode').onchange = () => { mode = $('mode').value; fitted = false; drawStatic() }
+  $('section').onchange = () => { fitted = false; drawStatic() }
+  $('fallback').onchange = () => drawStatic()
+  const search = (id, choices, pick) => {
+    const go = () => {
+      const v = $(id).value.trim().toUpperCase(); if (!v) return
+      const hit = choices.find(([k, name]) => k === v || (name || '').toUpperCase() === v)
+      if (hit) pick(hit[0])
+    }
+    $(id).addEventListener('input', go); $(id).addEventListener('change', go)
+    $(id).addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return
+      const v = $(id).value.trim().toUpperCase(), hit = choices.find(([k, name]) => k.startsWith(v) || (name || '').toUpperCase().includes(v))
+      if (hit) pick(hit[0])
+    })
+  }
+  const st = Object.entries(data.stations).map(([k, v]) => [k, v[2]])
+  const tr = [...new Set(legs.map(l => l[0]))].sort().map(k => [k, data.trains[k]?.name || data.trains[k]?.wtt_title || ''])
+  for (const [list, items] of [['stationlist', st], ['trainlist', tr]]) for (const [k, v] of items) { const o = document.createElement('option'); o.value = k; o.label = v; $(list).append(o) }
+  search('stationq', st, pickStation); search('trainq', tr, pickTrain)
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { selTrain = selStation = ''; highlight(); $('info').innerHTML = '<p class="hint">Select a train or station on the map, or search above.</p>' } })
+  const info = $('info')
+  info.addEventListener('pointerdown', () => { infoHold = true })
+  window.addEventListener('pointerup', () => { setTimeout(() => { infoHold = false }, 0) })
+  info.addEventListener('click', e => {
+    const t = e.target.closest('a[data-st],a[data-tr],button[data-live],button[data-live-day]')
+    if (!t) return
+    if (t.dataset.st) pickStation(t.dataset.st)
+    else if (t.dataset.tr) pickTrain(t.dataset.tr)
+    else if (t.dataset.live && selTrain) checkLive(selTrain)
+    else if (t.dataset.liveDay && selTrain) { const en = liveEntry(selTrain); en.day += Number(t.dataset.liveDay); en.auto = 'set manually'; en.report = null; en.status = 'idle'; infoHold = false; renderInfo(); drawReported() }
+  })
+  setInterval(health, 2000)
+}
+
+async function health() {
+  const stale = performance.now() - lastFrame > 5000 && !document.hidden
+  if (STATIC) {
+    $('health').textContent = `${stale ? 'RENDER STALLED · ' : ''}Data ${data.meta?.built_at?.slice(0, 10) || 'n/a'} · ${data.meta?.edition || ''}`
+    $('health').className = stale ? 'stale' : ''
+    return
+  }
+  try {
+    const h = await (await fetch('/api/health', { cache: 'no-store' })).json()
+    $('health').textContent = `${stale ? 'RENDER STALLED · ' : ''}Data ${h.snapshot_built?.slice(0, 16).replace('T', ' ') || 'n/a'}${h.source ? ' · ' + h.source : ''} · backend OK`
+    $('health').className = stale ? 'stale' : ''
+  } catch { $('health').textContent = 'Backend unreachable · showing last loaded schedule'; $('health').className = 'stale' }
+}
+
+function legend() {
+  const cats = [...new Set(Object.values(data.trains).map(t => t.category).filter(Boolean))].sort()
+  $('legend').innerHTML = cats.map(c => `<span><i style="background:${colorOf(c)}"></i>${esc(c)}</span>`).join('') +
+    `<span><i style="background:#9fb4c4"></i>Unclassified</span>${OPEN ? '' : '<span><i class="fb"></i>TrainRadar fallback</span>'}<span><i style="background:#555;border:2px solid #fff"></i>Halted</span><span>▶ direction of travel</span>`
+}
+
+async function init() {
+  const res = await fetch(STATIC ? 'snapshot.json' : '/api/snapshot', { cache: 'no-store' })
+  if (!res.ok) throw Error('snapshot')
+  data = await res.json()
+  data.meta ||= {}; OPEN = data.meta.mode === 'open'
+  if (OPEN) {
+    document.body.classList.add('open')
+    $('banner').innerHTML = '<span>TIMETABLE SIMULATION · PUBLIC OPEN DATA</span><b>NOT OFFICIAL — NOT FOR TRAIN CONTROL</b>'
+    $('fallback').checked = true; $('fallback').closest('label').style.display = 'none'
+    $('credit').textContent = 'Timings: TrainRadar public timetable, derived from the pjay-in archive (CC BY 4.0) · Track geometry and stations © OpenStreetMap contributors (ODbL) via TrainRadar · Land: Natural Earth · Live reports on request: Loko / Where Is My Train (unofficial)'
+  }
+  data.trains ||= {}; data.facilities ||= {}; data.basemap ||= { rails: [], land: [] }; data.paths ||= {}
+  legs = (data.legs || []).filter(l => Array.isArray(l) && l.length >= 13)
+  for (const s of [...new Set(legs.map(l => l[9]))].sort()) $('section').add(new Option(s, s))
+  bindControls(); legend(); drawStatic(); health()
+  if (WALL) {
+    // Unattended display: re-fit on resize and reload every 6 h to pick up new data feeds.
+    window.addEventListener('resize', () => setTimeout(fit, 200))
+    setTimeout(() => location.reload(), 6 * 3600 * 1000)
+    const hint = document.createElement('div'); hint.id = 'wallhint'
+    hint.textContent = SAVER ? 'Screen saver · move the mouse or press a key to return' : 'Wall display · press Alt+F4 to close'
+    document.body.append(hint); setTimeout(() => hint.classList.add('gone'), 6000)
+  }
+  requestAnimationFrame(loop)
+}
+init().catch(err => {
+  console.error(err)
+  $('count').textContent = 'Schedule unavailable'
+  $('note').textContent = STATIC ? 'Schedule data could not be loaded.' : 'Local schedule could not be loaded. Check that the backend is running (START_APP) and that the import has been run.'
+})

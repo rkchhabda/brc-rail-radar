@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en" data-site="static">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://lokox.devh.in; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BRC Rail Radar · open-data timetable simulation</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="banner" role="status"><span>WTT SCHEDULE SIMULATION</span><b>PROVISIONAL DATA — NOT FOR TRAIN CONTROL</b></div>
+<header>
+  <strong class="brand">BRC <em>/</em> Rail Radar</strong>
+  <span class="sub">Vadodara Division · scheduled movements</span>
+  <div class="counts"><span id="count">–</span><small id="countsplit"></small></div>
+  <div class="clock"><time id="date"></time><time id="clock"></time><small>IST</small></div>
+</header>
+<main>
+  <nav id="side">
+    <label>Map mode
+      <select id="mode"><option value="geo">Geographical</option><option value="schematic">Schematic (Control Office)</option></select>
+    </label>
+    <label>Section
+      <select id="section"><option value="">All sections</option></select>
+    </label>
+    <label class="check"><input type="checkbox" id="fallback" checked> Show TrainRadar fallback trains</label>
+    <label>Station search
+      <input id="stationq" list="stationlist" placeholder="Name or code, e.g. BRC" autocomplete="off"><datalist id="stationlist"></datalist>
+    </label>
+    <label>Train search
+      <input id="trainq" list="trainlist" placeholder="Train number or name" autocomplete="off"><datalist id="trainlist"></datalist>
+    </label>
+    <div id="info" aria-live="polite"><p class="hint">Select a train or station on the map, or search above.</p></div>
+  </nav>
+  <section id="stage">
+    <svg id="map" aria-label="Railway movement map">
+      <g id="world"><g id="land"></g><g id="rails"></g><g id="tracks"></g><g id="highlight"></g></g>
+      <g id="pins"></g><g id="reported"></g><g id="traffic"></g>
+    </svg>
+    <div id="note" class="overlay"></div>
+    <div class="zoom overlay"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit">Fit</button></div>
+    <div id="legend" class="overlay"></div>
+    <small id="credit" class="overlay">Track geometry and station positions © OpenStreetMap contributors (ODbL) via TrainRadar · Land: Natural Earth · Fallback timings: pjay-in archive (CC BY 4.0) · Live reports on request: Loko / Where Is My Train (unofficial)</small>
+  </section>
+</main>
+<footer>
+  <button id="pause">Pause</button>
+  <button id="live">Current IST</button>
+  <label>Replay from (IST) <input id="replay" type="datetime-local" step="1"></label>
+  <label>Speed <select id="speed"><option value="1">1×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select></label>
+  <output id="simtime"></output>
+  <span id="health"></span>
+  <button id="full">Full screen</button>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
