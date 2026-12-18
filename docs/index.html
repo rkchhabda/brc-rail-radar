@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-site="static">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BRC Rail Radar · Public Train Movement Dashboard</title>
+<link rel="stylesheet" href="./app.css?v=2026-12-18T155501_0530">
+</head>
+<body>
+<div id="banner" role="status"><span>PUBLIC TIME TABLE</span><b>LIVE REPORTS WHERE AVAILABLE</b><small>Unofficial information · Not for train control</small></div>
+<header>
+  <div class="brand-block"><strong class="brand">BRC <em>/</em> Rail Radar</strong><span class="sub">Vadodara Division</span></div>
+  <div class="kpis" aria-label="Management summary">
+    <div class="kpi"><span id="kpi-active">–</span><small>Active scheduled</small></div>
+    <div class="kpi"><span id="kpi-up">–</span><small>UP</small></div>
+    <div class="kpi"><span id="kpi-down">–</span><small>DOWN</small></div>
+    <div class="kpi right"><span id="kpi-right">–</span><small>Right time</small></div>
+    <div class="kpi late10"><span id="kpi-late10">–</span><small>1–10 min</small></div>
+    <div class="kpi late30"><span id="kpi-late30">–</span><small>&gt;10–30 min</small></div>
+    <div class="kpi late31"><span id="kpi-late31">–</span><small>&gt;30 min</small></div>
+    <div class="kpi grey"><span id="kpi-noreport">–</span><small>No report</small></div>
+  </div>
+  <div class="clock"><time id="date"></time><time id="clock"></time><small>IST</small></div>
+</header>
+<main>
+  <nav id="side">
+    <button id="side-toggle" type="button" aria-label="Collapse sidebar" title="Collapse sidebar (B)">‹</button>
+    <label>Map mode
+      <select id="mode"><option value="geo">Geographical</option><option value="schematic">Schematic (Control Office)</option></select>
+    </label>
+    <label>Movement mode
+      <select id="movement-mode"><option value="scheduled">Scheduled</option><option value="reported">Last reported</option><option value="report-assisted">Report assisted</option><option value="historical">Historical replay</option></select>
+    </label>
+    <label>Section
+      <select id="section"></select>
+    </label>
+    <label>UP / DOWN
+      <select id="direction"><option value="">All directions</option><option value="UP">UP</option><option value="DOWN">DOWN</option></select>
+    </label>
+    <label>Train category
+      <select id="category"><option value="">All categories</option></select>
+    </label>
+    <label>Punctuality
+      <select id="punctuality"><option value="">All punctuality</option><option value="right">Right time / early</option><option value="late-10">Late 1–10 min</option><option value="late-30">Late &gt;10–30 min</option><option value="late-31">Late &gt;30 min</option><option value="no-report">No fresh report</option></select>
+    </label>
+    <label>Colour trains by
+      <select id="colour-mode"><option value="category">Train category</option><option value="punctuality">Punctuality</option><option value="direction">Direction</option><option value="availability">Data availability</option></select>
+    </label>
+    <label>Train label mode
+      <select id="label-mode"><option value="compact">Compact</option><option value="delay" selected>Number &amp; delay</option><option value="timing">Detailed timing</option></select>
+    </label>
+    <label>Live report settings
+      <button id="refresh-live" type="button">Refresh visible reports</button>
+    </label>
+    <label class="check"><input type="checkbox" id="fallback" checked> Show public fallback trains</label>
+    <label>Station search
+      <input id="stationq" list="stationlist" placeholder="Name or code, e.g. BRC" autocomplete="off"><datalist id="stationlist"></datalist>
+    </label>
+    <label>Train search
+      <input id="trainq" list="trainlist" placeholder="Train number or name" autocomplete="off"><datalist id="trainlist"></datalist>
+    </label>
+    <div id="info" aria-live="polite"><p class="hint">Select a train or station on the map, or search above.</p></div>
+  </nav>
+  <section id="stage">
+    <svg id="map" aria-label="Railway movement map">
+      <g id="world"><g id="land"></g><g id="rails"></g><g id="tracks"></g><g id="highlight"></g></g>
+      <g id="pins"></g><g id="reported"></g><g id="traffic"></g>
+    </svg>
+    <div id="note" class="overlay"></div>
+    <div class="zoom overlay"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit">Fit</button></div>
+    <aside id="right-panel">
+      <button id="right-panel-toggle" type="button" aria-label="Collapse right panel">▸</button>
+      <section id="running-panel" aria-label="Section-wise train running position">
+        <h2>SECTION-WISE TRAIN RUNNING POSITION</h2>
+        <table id="status-table">
+          <thead><tr><th title="Monitoring section">Section</th><th title="Total active trains">Total</th><th title="Right time or early">TR</th><th title="Late above 0 and up to 10 minutes">≤10</th><th title="Late above 10 and up to 30 minutes">11–30</th><th title="Late above 30 minutes">&gt;30</th><th title="No fresh running report">NR</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="coverage-line"><span id="coverage">Coverage –</span><span id="right-percent">RT% –</span></div>
+        <div class="coverage-meta"><span id="last-report">Last update –</span><span id="unassigned">Unassigned –</span></div>
+      </section>
+      <section id="selected-timing" aria-label="Selected train timing comparison">
+        <h2>TRAIN TIMING COMPARISON</h2>
+        <div id="timing-content"><p>Select a train.</p></div>
+      </section>
+      <section id="legend-panel"><h2>TRAIN COLOUR INDEX</h2><div id="legend"></div></section>
+    </aside>
+    <small id="credit" class="overlay">Track geometry and station positions © OpenStreetMap contributors (ODbL) via TrainRadar · Land: Natural Earth · Fallback timings: pjay-in archive (CC BY 4.0) · Live reports on request: Loko / Where Is My Train (unofficial)</small>
+  </section>
+</main>
+<footer>
+  <button id="pause">Pause</button>
+  <button id="live">Current IST</button>
+  <label>Replay from (IST) <input id="replay" type="datetime-local" step="1"></label>
+  <label>Speed <select id="speed"><option value="1">1×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select></label>
+  <output id="simtime"></output>
+  <span id="health"></span>
+  <button id="full">Full screen</button>
+</footer>
+<script type="module" src="./app.js?v=2026-12-18T155501_0530"></script>
+</body>
+</html>

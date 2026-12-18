@@ -1,7 +1,7 @@
-import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState } from '/sim.js'
-import { requestLive, readLive, isoDate, classifyDelay } from '/live.js'
-import { LiveDataManager } from '/live-manager.js'
-import { MAIN_SECTIONS, MONITORING_GROUPS } from '/network-config.js'
+import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState } from './sim.js'
+import { requestLive, readLive, isoDate, classifyDelay } from './live.js'
+import { LiveDataManager } from './live-manager.js'
+import { MAIN_SECTIONS, MONITORING_GROUPS } from './network-config.js'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -276,6 +276,17 @@ function frame(force) {
     arrow.style.display = it.r.halted ? 'none' : ''
     g.children[2].setAttribute('transform', `translate(0 ${oy}) scale(${LABEL})`)
     const rect = g.children[2].children[0]
+    const labelText = g.children[2].children[1]
+    const labelMode = $('label-mode')?.value || 'delay'
+    rect.setAttribute('width', labelMode === 'compact' ? '60' : '96')
+    const report = liveManager.get(it.n)?.report
+    const status = reportStatus(it.n)
+    const delay = report?.latest?.delay
+    const delayText = status === 'no-report' ? '--' : status === 'cancelled' ? 'CAN' : Number.isFinite(delay) ? (delay > 0 ? '+' + delay + 'm' : delay < 0 ? Math.abs(delay) + 'm early' : 'RT') : '--'
+    labelText.textContent = labelMode === 'compact' ? it.n : labelMode === 'timing' ? `${it.n} ${delayText}` : `${it.n} ${delayText}`
+    if (labelMode === 'timing' && report?.latest) {
+      g.querySelector('title').textContent = `${it.n} · ${report.latest.code} · ${report.latest.event} · ${delayText} · update ${fmtTime(report.stamp)} IST`
+    }
     const colourMode = $('colour-mode')?.value || 'category'
     if (colourMode === 'punctuality') {
       const status = reportStatus(it.n)
@@ -292,7 +303,7 @@ function frame(force) {
   for (const [n, g] of markers) if (!runs.has(n)) { g.remove(); markers.delete(n) }
   const wtt = [...runs.values()].filter(r => r.leg[7] === 0).length
   if ($('count')) $('count').textContent = `${runs.size} active scheduled trains`
-  if ($('countsplit')) $('countsplit').textContent = `${wtt} on WTT timings · ${runs.size - wtt} TrainRadar fallback`
+  if ($('countsplit')) $('countsplit').textContent = `${wtt} public timetable · ${runs.size - wtt} public fallback`
   $('simtime').textContent = `${live ? 'Current' : paused ? 'Paused' : 'Replay ' + rate + '×'} · ${fmtDate(ms)} ${fmtTime(ms)} IST`
   const real = Date.now()
   $('date').textContent = fmtDate(real); $('clock').textContent = fmtTime(real)
@@ -334,6 +345,30 @@ function trainTimeline(n) {
   }
   for (const r of rows) if (r.kind === 'pass/stop') r.kind = r.arr == null ? 'dep' : 'halt'
   return rows
+}
+
+function trainTimingComparison(n) {
+  const scheduled = trainTimeline(n)
+  const report = liveManager.get(n)?.report
+  const reportRows = report?.rows || []
+  const observed = new Map(reportRows.map(r => [r.code, r]))
+  const formatScheduled = ms => ms == null ? '—' : hms(ms).slice(0, 5)
+  const formatActual = r => r == null ? '—' : fmtTime(r).slice(0, 5)
+  const diff = (actual, scheduledMs) => {
+    if (actual == null || scheduledMs == null) return '—'
+    const minute = Math.round((actual - scheduledMs) / 60000)
+    return minute === 0 ? 'RT' : (minute > 0 ? '+' + minute : String(minute)) + 'm'
+  }
+  const rows = scheduled.filter((r, i, all) => i === 0 || all[i - 1].code !== r.code).map(r => {
+    const actual = observed.get(r.code)
+    const arrActual = actual?.arrObserved ? actual.arr : undefined
+    const depActual = actual?.depObserved ? actual.dep : undefined
+    const stale = report?.old ? ' stale' : ''
+    const latest = report?.latest?.code === r.code ? ' latest' : ''
+    return `<tr class="${stale}${latest}"><td>${esc(r.code)}</td><td>${formatScheduled(r.arr)}</td><td>${formatActual(arrActual)}</td><td>${diff(arrActual, r.arr)}</td><td>${formatScheduled(r.dep)}</td><td>${formatActual(depActual)}</td><td>${diff(depActual, r.dep)}</td></tr>`
+  })
+  if (!rows.length) return '<p class="hint">No available station comparison.</p>'
+  return `<table class="timing-table"><tr><th>Station</th><th>TT Arr</th><th>Act Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Δ</th></tr>${rows.join('')}</table>`
 }
 
 // ---------------------------------------------------------------- live reports (click only)
@@ -425,27 +460,28 @@ function renderInfo() {
     const srcs = new Set(visible.filter(l => l[0] === n).map(l => l[7]))
     box.innerHTML = `<h2>${esc(n)}</h2><div>${esc(t.name || t.wtt_title || '')}</div>
       <p><span class="tag" style="background:${colorOf(t.category)};color:#08131b">${esc(t.category || 'Category n/a')}</span>
-      ${srcs.has(0) ? '<span class="tag wtt">WTT provisional</span>' : ''}${srcs.has(1) ? '<span class="tag fb">TrainRadar fallback</span>' : ''}</p>
+      ${srcs.has(0) ? '<span class="tag wtt">Public timetable</span>' : ''}${srcs.has(1) ? '<span class="tag fb">Public timetable fallback</span>' : ''}</p>
       <dl><dt>Status</dt><dd>${esc(status)}</dd>
       ${r ? `<dt>Direction</dt><dd>${esc(r.leg[1])} → ${esc(r.leg[2])} (${esc(r.leg[9])})</dd><dt>Running days</dt><dd>${esc(r.leg[10])} · run day ${DAYS[weekday(r.originDay)]}</dd><dt>Evidence</dt><dd>${esc(r.leg[11])}</dd>` : ''}
-      ${t.wtt_days ? `<dt>WTT days</dt><dd>${esc(t.wtt_days)}</dd>` : ''}${t.load ? `<dt>Load (WTT, raw OCR)</dt><dd>${esc(t.load)}</dd>` : ''}
+      ${t.wtt_days ? `<dt>Running days</dt><dd>${esc(t.wtt_days)}</dd>` : ''}${t.load ? `<dt>Load</dt><dd>${esc(t.load)}</dd>` : ''}
       ${t.speed ? `<dt>Max speed</dt><dd>${esc(t.speed)}</dd>` : ''}${t.category_source ? `<dt>Category from</dt><dd>${esc(t.category_source)}</dd>` : ''}</dl>
       <h3>Scheduled timing points in view</h3>
       <table><tr><th>Station</th><th>Arr</th><th>Dep</th><th></th></tr>${rows.map(x => `<tr class="${x.kind === 'pass' ? 'pass' : ''} ${r && (x.code === r.leg[1] || x.code === r.leg[2]) ? 'now' : ''}">
       <td><a data-st="${esc(x.code)}">${esc(x.code)}</a></td><td>${x.arr != null ? hms(x.arr) : ''}</td><td>${x.dep != null ? hms(x.dep) : ''}</td><td>${x.kind === 'pass' ? 'pass' : x.kind === 'halt' ? 'halt' : ''}${x.src ? ' · TR' : ''}</td></tr>`).join('')}</table>
       ${liveSection(n, rows)}
-      <p class="hint">Map positions are scheduled only. Unmatched WTT timing rows are omitted; legs are drawn only over mapped, connected track.</p>`
+      <p class="hint">Map positions are scheduled only. Unmatched timetable timing rows are omitted; legs are drawn only over mapped, connected track.</p>`
+    if ($('timing-content')) $('timing-content').innerHTML = `<h3>${esc(n)} · ${esc(t.name || '')}</h3>${trainTimingComparison(n)}`
   } else if (selStation) {
     const c = selStation, s = data.stations[c]
     const { day, tod } = istParts(simNow())
     const board = stationBoard(visible, c, day, tod, 7200).slice(0, 40)
     const fac = (data.facilities[c] || [])
     box.innerHTML = `<h2>${esc(s[2])}</h2><div>${esc(c)} · ${esc(s[4])}</div>
-      <dl><dt>Coordinates</dt><dd>${s[1].toFixed(4)}, ${s[0].toFixed(4)} (TrainRadar / OSM)</dd><dt>WTT rows</dt><dd>${s[3] || 'not matched in WTT'}</dd></dl>
+      <dl><dt>Coordinates</dt><dd>${s[1].toFixed(4)}, ${s[0].toFixed(4)} (TrainRadar / OSM)</dd><dt>Timetable references</dt><dd>${s[3] || 'not matched in timetable'}</dd></dl>
       <h3>Next 2 hours (scheduled)</h3>
       ${board.length ? `<table><tr><th>Time</th><th>Train</th><th></th><th>From/To</th></tr>${board.map(e => `<tr class="${e.type === 'pass' ? 'pass' : ''}">
       <td>${hms(e.abs)}</td><td><a data-tr="${esc(e.number)}">${esc(e.number)}</a>${e.src ? ' <span class="tag fb">TR</span>' : ''}</td><td>${e.type === 'dep' ? 'Dep' : e.type === 'pass' ? 'Pass' : 'Arr' + (e.dwell ? ' +' + Math.round(e.dwell / 60) + 'm' : '')}</td><td>${esc(e.other)}</td></tr>`).join('')}</table>` : '<p class="hint">No scheduled events in the next two hours for the current filters.</p>'}
-      ${fac.length ? `<h3>WTT reference lines (unreviewed)</h3>${fac.map(f => `<p class="hint">p.${esc(f.page)} · ${esc(f.category)}: ${esc(f.text)}</p>`).join('')}` : ''}`
+      ${fac.length ? `<h3>Public reference lines (unreviewed)</h3>${fac.map(f => `<p class="hint">p.${esc(f.page)} · ${esc(f.category)}: ${esc(f.text)}</p>`).join('')}` : ''}`
   }
 }
 
@@ -467,8 +503,8 @@ function toggleSidebar(force) {
 }
 
 function toggleDashboard(force) {
-  const collapsed = typeof force === 'boolean' ? force : !$('status-dashboard').classList.contains('collapsed')
-  $('status-dashboard').classList.toggle('collapsed', collapsed)
+  const collapsed = typeof force === 'boolean' ? force : !$('right-panel').classList.contains('collapsed')
+  $('right-panel').classList.toggle('collapsed', collapsed)
   localStorage.setItem('brc-dashboard-collapsed', collapsed ? '1' : '0')
   setTimeout(() => { const svg = $('map'); const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); fit() }, 260)
 }
@@ -493,30 +529,28 @@ function bindControls() {
   svg.addEventListener('pointermove', e => { if (!drag) return; dx += e.clientX - drag[0]; dy += e.clientY - drag[1]; drag = [e.clientX, e.clientY]; place() })
   const end = () => { drag = null; svg.classList.remove('drag') }
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end)
-  $('pause').onclick = () => { setSim(simNow()); paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; $('pause').classList.toggle('on', paused) }
-  $('live').onclick = () => { live = true; paused = false; rate = 1; $('speed').value = '1'; $('replay').value = ''; $('pause').textContent = 'Pause'; $('pause').classList.remove('on') }
-  $('speed').onchange = () => { setSim(simNow()); rate = Number($('speed').value) }
-  $('replay').onchange = () => { if ($('replay').value) { const v = $('replay').value; setSim(Date.parse((v.length === 16 ? v + ':00' : v) + '+05:30')) } }
-  $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+  if ($('pause')) $('pause').onclick = () => { setSim(simNow()); paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; $('pause').classList.toggle('on', paused) }
+  if ($('live')) $('live').onclick = () => { live = true; paused = false; rate = 1; $('speed').value = '1'; $('replay').value = ''; $('pause').textContent = 'Pause'; $('pause').classList.remove('on') }
+  if ($('speed')) $('speed').onchange = () => { setSim(simNow()); rate = Number($('speed').value) }
+  if ($('replay')) $('replay').onchange = () => { if ($('replay').value) { const v = $('replay').value; setSim(Date.parse((v.length === 16 ? v + ':00' : v) + '+05:30')) } }
+  if ($('full')) $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
   document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen' })
-  $('mode').onchange = () => { mode = $('mode').value; fitted = false; drawStatic() }
-  $('section').onchange = () => { fitted = false; drawStatic() }
-  $('fallback').onchange = () => drawStatic()
+  if ($('mode')) $('mode').onchange = () => { mode = $('mode').value; fitted = false; drawStatic() }
+  if ($('section')) $('section').onchange = () => { fitted = false; drawStatic(); setTimeout(fit, 50) }
+  if ($('fallback')) $('fallback').onchange = () => drawStatic()
   for (const id of ['direction', 'category', 'punctuality', 'colour-mode']) {
-    $(id).onchange = () => { if (id === 'category' || id === 'direction' || id === 'punctuality') { fitted = false; drawStatic() } else if (id === 'colour-mode') legend() }
+    if ($(id)) $(id).onchange = () => { if (id === 'category' || id === 'direction' || id === 'punctuality') { fitted = false; drawStatic() } else if (id === 'colour-mode') legend() }
   }
-  $('side-toggle').onclick = () => toggleSidebar()
-  $('dashboard-toggle').onclick = () => toggleDashboard()
-  $('dashboard-clear').onclick = () => { $('punctuality').value = ''; $('direction').value = ''; $('category').value = ''; drawStatic(); updateManagementAndDashboard() }
-  $('dashboard-show-all').onclick = () => { $('section').value = ''; drawStatic(); updateManagementAndDashboard() }
-  $('status-table').addEventListener('click', e => {
+  if ($('side-toggle')) $('side-toggle').onclick = () => toggleSidebar()
+  if ($('right-panel-toggle')) $('right-panel-toggle').onclick = () => toggleDashboard()
+  if ($('status-table')) $('status-table').addEventListener('click', e => {
     const sectionButton = e.target.closest('[data-section]')
     if (!sectionButton) return
     if (!sectionButton.dataset.status) $('section').value = sectionButton.dataset.section
     else $('punctuality').value = sectionButton.dataset.status
     fitted = false; drawStatic()
   })
-  $('refresh-live').onclick = () => refreshVisibleReports()
+  if ($('refresh-live')) $('refresh-live').onclick = () => refreshVisibleReports()
   const search = (id, choices, pick) => {
     const go = () => {
       const v = $(id).value.trim().toUpperCase(); if (!v) return
@@ -563,6 +597,11 @@ function bindControls() {
 }
 
 async function health() {
+  if (STATIC) {
+    $('health').textContent = 'Public snapshot · live reports on request'
+    $('health').className = ''
+    return
+  }
   const stale = performance.now() - lastFrame > 5000 && !document.hidden
   try {
     const h = await (await fetch('/api/health', { cache: 'no-store' })).json()
@@ -626,10 +665,10 @@ function updateManagementAndDashboard() {
   $('kpi-noreport').textContent = counts['no-report']
 
   const rows = [
-    { id: '__main_lines', name: 'Main Lines' },
-    { id: '__branch_lines', name: 'Branch Lines' },
-    ...MAIN_SECTIONS.map(name => ({ id: name, name })),
-    ...MONITORING_GROUPS.map(g => ({ id: g.id, name: g.name + ' · ' + g.description })),
+    { id: 'group-1', name: 'Sec 1', title: 'BRC–MYG' },
+    { id: 'group-2', name: 'Sec 2', title: 'MYG–BRC–PIO–BJW' },
+    { id: 'group-3', name: 'Sec 3', title: 'BJW–GER | ANN–CBY | ANND–CBY' },
+    { id: 'group-4', name: 'Sec 4', title: 'PIO–GDA | ANND–GDA | PRTN–DB–EKNR | DB–CTD–TDRD' },
   ]
   const body = $('status-table').querySelector('tbody')
   body.replaceChildren()
@@ -646,13 +685,13 @@ function updateManagementAndDashboard() {
     const valid = bucket.right + bucket['late-10'] + bucket['late-30'] + bucket['late-31']
     const percent = valid ? ((bucket.right / valid) * 100).toFixed(1) + '%' : '—'
     const tr = document.createElement('tr')
-    tr.innerHTML = `<td><button class="status-section" data-section="${esc(row.id)}">${esc(row.name)}</button></td>
-      <td><button class="status-count" data-section="${esc(row.id)}">${numbers.size}</button></td>
+    tr.innerHTML = `<td><button class="status-section" data-section="${esc(row.id)}" title="${esc(row.title)}">${esc(row.name)}</button></td>
+      <td><button class="status-count" data-section="${esc(row.id)}" title="${esc(row.title)}">${numbers.size}</button></td>
       <td><button class="status-count right" data-section="${esc(row.id)}" data-status="right">${bucket.right}</button></td>
       <td><button class="status-count late10" data-section="${esc(row.id)}" data-status="late-10">${bucket['late-10']}</button></td>
       <td><button class="status-count late30" data-section="${esc(row.id)}" data-status="late-30">${bucket['late-30']}</button></td>
       <td><button class="status-count late31" data-section="${esc(row.id)}" data-status="late-31">${bucket['late-31']}</button></td>
-      <td><button class="status-count grey" data-section="${esc(row.id)}" data-status="no-report">${bucket['no-report']}</button></td><td>${percent}</td>`
+      <td><button class="status-count grey" data-section="${esc(row.id)}" data-status="no-report">${bucket['no-report']}</button></td>`
     body.append(tr)
   }
   const divisionLegs = sectionTrainLegs('__division')
@@ -667,10 +706,12 @@ function updateManagementAndDashboard() {
   const valid = divisionBucket.right + divisionBucket['late-10'] + divisionBucket['late-30'] + divisionBucket['late-31']
   const tr = document.createElement('tr')
   tr.className = 'division-total'
-  tr.innerHTML = `<td>Division Total</td><td>${divisionNumbers.size}</td><td>${divisionBucket.right}</td><td>${divisionBucket['late-10']}</td><td>${divisionBucket['late-30']}</td><td>${divisionBucket['late-31']}</td><td>${divisionBucket['no-report']}</td><td>${valid ? ((divisionBucket.right / valid) * 100).toFixed(1) + '%' : '—'}</td>`
+  tr.innerHTML = `<td><button class="status-section" data-section="">TOTAL</button></td><td>${divisionNumbers.size}</td><td>${divisionBucket.right}</td><td>${divisionBucket['late-10']}</td><td>${divisionBucket['late-30']}</td><td>${divisionBucket['late-31']}</td><td>${divisionBucket['no-report']}</td>`
   body.append(tr)
   const stats = liveManager.stats()
   $('coverage').textContent = `Report coverage: ${stats.valid}/${divisionNumbers.size} · valid ${stats.valid} · stale ${stats.stale}`
+  $('right-percent').textContent = `RT% ${valid ? ((divisionBucket.right / valid) * 100).toFixed(1) + '%' : '—'}`
+  if ($('last-report')) $('last-report').textContent = `Last update ${stats.lastSuccess ? fmtTime(stats.lastSuccess) : '—'} IST`
 }
 
 async function init() {
@@ -681,10 +722,10 @@ async function init() {
   legs = (data.legs || []).filter(l => Array.isArray(l) && l.length >= 13)
   $('section').replaceChildren()
   $('section').add(new Option('All Sections', ''))
-  $('section').add(new Option('Main Lines', '__main_lines'))
-  $('section').add(new Option('Branch Lines', '__branch_lines'))
-  for (const group of MONITORING_GROUPS) $('section').add(new Option(`${group.name} · ${group.description}`, group.id))
-  for (const s of [...new Set(legs.map(l => l[9]))].sort()) $('section').add(new Option(s, s))
+  $('section').add(new Option('Section 1 · BRC–MYG', 'group-1'))
+  $('section').add(new Option('Section 2 · MYG–BRC–PIO–BJW', 'group-2'))
+  $('section').add(new Option('Section 3 · BJW–GER & Branches', 'group-3'))
+  $('section').add(new Option('Section 4 · PIO–GDA & Branches', 'group-4'))
   const categories = [...new Set(Object.values(data.trains).map(t => t.category).filter(Boolean))].sort()
   for (const category of categories) $('category').add(new Option(category, category))
   if (localStorage.getItem('brc-sidebar-collapsed') === '1') toggleSidebar(true)

@@ -1,0 +1,3 @@
+Timetable and railway geometry sources: TrainRadar public archive, CC BY 4.0 / ODbL where applicable.
+Geometry: (c) OpenStreetMap contributors. Land: Natural Earth public domain.
+This snapshot contains no Working Time Table or private railway data.

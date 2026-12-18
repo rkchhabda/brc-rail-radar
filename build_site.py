@@ -1,38 +1,99 @@
-"""Build the public open-data GitHub Pages site from the pinned TrainRadar snapshot.
-
-This builder deliberately reads no WTT PDF and no private SQLite database.
-It packages the public snapshot and source application modules into docs/.
-"""
+"""Build the public open-data GitHub Pages site without private WTT data."""
+import collections
+import datetime as dt
+import json
+import os
 import shutil
 import sys
 from pathlib import Path
 
+from import_wtt import BBOX, TR_CATEGORY, UPSTREAM_SHA, Geometry, basemap, corridor, load_upstream, station_corridor
+
 ROOT = Path(__file__).resolve().parent
 OUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "docs"
+UPSTREAM = Path(os.environ.get("BRC_TRAINRADAR", ROOT.parent / "public-trainradar"))
 FILES = ("app.css", "app.js", "sim.js", "live.js", "live-manager.js", "network-config.js")
 
+def build_public_snapshot():
+    rev, network, rails = load_upstream(UPSTREAM)
+    stations, services = network["stations"], {s[0]: s for s in network["trains"]}
+    geo = Geometry(stations, rails)
+    inside = {c for c, v in stations.items() if BBOX[0] < v[0] < BBOX[2] and BBOX[1] < v[1] < BBOX[3]}
+    division = {c for c in inside if len(stations[c]) > 4 and stations[c][4] == "BRC"}
+    legs, skipped = [], collections.Counter()
+    for num, svc in services.items():
+        stops = svc[4]
+        for u, v in zip(stops, stops[1:]):
+            if u[0] not in division or v[0] not in division:
+                continue
+            if u[2] is None or v[1] is None:
+                skipped["missing_time"] += 1
+                continue
+            start, end = u[2] * 60, v[1] * 60
+            if not (0 < end - start <= 14400):
+                skipped["bad_running_time"] += 1
+                continue
+            key = geo.route(u[0], v[0])
+            if not key:
+                skipped["no_connected_track"] += 1
+                continue
+            kmh = geo.paths[key]["km"] / ((end - start) / 3600)
+            if kmh > 180:
+                skipped["implausible_speed"] += 1
+                continue
+            dwell = max(0, (v[2] - v[1]) * 60) if v[2] is not None else 0
+            legs.append([num, u[0], v[0], start, end, min(dwell, 3600), svc[3], 1, key,
+                         corridor(stations, u[0], v[0]), "Public TrainRadar calendar",
+                         f"Public TrainRadar {rev[:10]}", "halt" if dwell else "stop", "TR"])
+    used = sorted({c for l in legs for c in (l[1], l[2])})
+    used_set = set(used)
+    trains = {}
+    for num in sorted({l[0] for l in legs}):
+        svc = services[num]
+        trains[num] = {"name": svc[1], "category": TR_CATEGORY.get(svc[2], svc[2]),
+                       "category_source": "TrainRadar", "wtt": False,
+                       "tr_days": {c: (d if d is not None else a) // 1440 for c, a, d, *_ in svc[4]
+                                   if c in used_set and (d if d is not None else a) is not None},
+                       "origin": svc[4][0][0]}
+    keys = {l[8] for l in legs}
+    lines, land = basemap(rails, UPSTREAM / "public/data/land.geojson")
+    return {"meta": {"format": "brc-rail-radar-snapshot/1", "mode": "open",
+                     "built_at": dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).isoformat(timespec="seconds"),
+                     "edition": "Public open timetable · Vadodara Division",
+                     "upstream": rev,
+                     "counts": {"trains": len(trains), "stations": len(used), "legs": len(legs),
+                                "sections": len(keys), "skipped": dict(skipped)},
+                     "licences": {"timetable": "TrainRadar derived from pjay-in, CC BY 4.0",
+                                  "geometry": "OpenStreetMap contributors, ODbL 1.0 via TrainRadar",
+                                  "land": "Natural Earth public domain"}},
+            "stations": {c: [round(stations[c][0], 5), round(stations[c][1], 5), stations[c][2], 0,
+                             station_corridor(stations, c)] for c in used},
+            "paths": {k: geo.paths[k]["pts"] for k in sorted(keys)},
+            "legs": legs, "trains": trains, "facilities": {},
+            "basemap": {"rails": lines, "land": land}}
+
 def main():
+    snap = build_public_snapshot()
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
-    snapshot = ROOT.parent / "release" / "BRC-data-snapshot.json"
-    if not snapshot.is_file():
-        raise SystemExit("No public snapshot found; run with an exported open snapshot")
-    public_snapshot = snapshot.read_text(encoding="utf-8")
-    import json
-    parsed = json.loads(public_snapshot)
-    if parsed.get("meta", {}).get("mode") != "open":
-        raise SystemExit("Refused to publish: release snapshot is not marked open-data. No private WTT content was copied.")
     html = (ROOT / "app.html").read_text(encoding="utf-8")
     html = html.replace('<html lang="en">', '<html lang="en" data-site="static">', 1)
-    html = html.replace('<title>BRC Rail Radar · Vadodara Division</title>',
-                        '<title>BRC Rail Radar · open-data timetable simulation</title>', 1)
+    html = html.replace("BRC Rail Radar · Vadodara Division", "BRC Rail Radar · Public Train Movement Dashboard", 1)
+    version = snap["meta"]["built_at"].replace(":", "").replace("+", "_")
+    html = html.replace("./app.css", f"./app.css?v={version}")
+    html = html.replace("./app.js", f"./app.js?v={version}")
     (OUT / "index.html").write_text(html, encoding="utf-8")
-    (OUT / "snapshot.json").write_text(public_snapshot, encoding="utf-8")
+    (OUT / "snapshot.json").write_text(json.dumps(snap, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     for name in FILES:
         shutil.copy2(ROOT / name, OUT / name)
+    (OUT / "DATA-LICENCE.txt").write_text(
+        "Timetable and railway geometry sources: TrainRadar public archive, CC BY 4.0 / ODbL where applicable.\n"
+        "Geometry: (c) OpenStreetMap contributors. Land: Natural Earth public domain.\n"
+        "This snapshot contains no Working Time Table or private railway data.\n", encoding="utf-8")
     (OUT / ".nojekyll").write_text("", encoding="utf-8")
-    print(f"Built public site at {OUT}")
+    print(f"Public snapshot: {snap['meta']['counts']['trains']} trains · "
+          f"{snap['meta']['counts']['stations']} stations · {len(snap['legs'])} legs")
 
 if __name__ == "__main__":
     main()
