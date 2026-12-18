@@ -2,17 +2,15 @@
 
 A map of scheduled train movements for Vadodara Division, packaged as one Windows program that can also run as a screen saver.
 
-> **WTT SCHEDULE SIMULATION · PROVISIONAL DATA · NOT FOR TRAIN CONTROL**
-> Positions are worked out from the timetable. They are not actual train positions. The WTT No. 99 data has not been reviewed, so do not use it for control decisions.
+> **PROVISIONAL DATA · NOT FOR TRAIN CONTROL**
+> Positions are worked out from the timetable. They are not actual train positions. so do not use it for control decisions.
 
 ## Public demo site (open data only)
 
 **https://rkchhabda.github.io/brc-rail-radar/** shows the same app, served by GitHub Pages from the `docs/` folder.
 
 - **Public data only:** it uses TrainRadar's public timetable (pjay-in archive, CC BY 4.0) and OpenStreetMap track (ODbL) for the Vadodara Division area. It contains **no WTT data**: `build_site.py` never reads the WTT PDFs or the local database.
-- **What it lacks:** no WTT timings, halts or passes, and no WTT reference notes. The banner reads *PUBLIC OPEN DATA · NOT OFFICIAL*.
-- **WTT version:** the provisional WTT version stays on authorised PCs only, through `BRCRailRadar.exe`.
-- **Live reports:** **Check live report** works on the site too. One request per click goes from the visitor's browser to Loko.
+  - **Live reports:** **Check live report** works on the site too. One request per click goes from the visitor's browser to Loko.
 - **Rebuilding:** run `python build_site.py`, then commit `docs/`. The data licence is in `docs/DATA-LICENCE.txt`.
 
 ---
