@@ -4,6 +4,8 @@ What the program does now, what comes next, and how other railway data will be a
 
 ## Where things stand (December 2026)
 
+**Navigation and display · 1.4.0** — [QA findings and regression coverage](QA_1.4.md). Cross-board navigation, direct record links, responsive panels, compact train rows and reduced-motion styling.
+
 **Monitoring · 1.3.0** — Priority checks, sampled board RT, interval recovery and losses, scheduled list changes, browser connectivity and optional Windows file refresh. The simulated day passed. Pending work includes a real 24-hour test and an authorised data source for unattended reports. See [input format and field trial](SUPERVISOR.md).
 
 **Four-board display · 1.2.0** — [Open boards](https://rkchhabda.github.io/brc-rail-radar/?view=boards) · [Usage and limits](SUPERVISOR.md). Simultaneous ST, BRC, GER and GDA lists, direction and service filters, optional 12-second list cycling, shared on-demand reports, event comparisons and interval averages are implemented. Next, verify legibility at the intended viewing distance and test extended operation on the target PC. No unattended live polling or operational commissioning.

@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BRC Rail Radar · Public Train Movement Dashboard</title>
-<link rel="stylesheet" href="./app.css?v=20261219-monitor1">
+<link rel="stylesheet" href="./app.css?v=20261219-radar14">
 </head>
 <body>
-<div id="banner" role="status"><span>PUBLIC TIME TABLE</span><b>LIVE REPORTS WHERE AVAILABLE</b><small>Unofficial information · Not for train control</small></div>
+<div id="banner" role="status"><span>PUBLIC TIMETABLE</span><b>REPORTS ON REQUEST</b><small>Unofficial information · Not for train control</small></div>
 <header>
-  <div class="brand-block"><strong class="brand">BRC <em>/</em> Rail Radar</strong><span class="sub">Vadodara Division</span></div>
+  <div class="brand-block"><svg viewBox="0 0 24 24" aria-hidden="true" class="rail-icon"><path d="M6 17V6Q6 3 12 3T18 6V17H6ZM7 10H17M9 14h.5M14.5 14h.5M9 17l-4 5M15 17l4 5M7 20H17"/></svg><strong class="brand">BRC <em>Rail Radar</em></strong><span class="sub">Vadodara Division</span></div>
   <div class="kpis" aria-label="Management summary">
     <div class="kpi"><span id="kpi-active">–</span><small>Active scheduled</small></div>
     <div class="kpi"><span id="kpi-up">–</span><small>UP</small></div>
@@ -25,11 +25,13 @@
 </header>
 <main>
   <nav id="side">
-    <button id="side-toggle" type="button" aria-label="Collapse sidebar" title="Collapse sidebar (B)">‹</button>
-    <button id="open-four">Four control boards</button>
-    <button id="open-supervisor">Supervisor view</button>
-    <button id="open-board">Arrival &amp; departure boards</button>
-    <button id="open-perf">Section performance</button>
+    <div class="side-caption">Workspace</div>
+    <button id="side-toggle" aria-expanded="true" type="button" aria-label="Collapse sidebar" title="Collapse sidebar (B)">‹</button>
+    <button id="open-four"><svg viewBox="0 0 24 24" aria-hidden="true" class="rail-icon"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Four control boards</button>
+    <button id="open-supervisor"><svg viewBox="0 0 24 24" aria-hidden="true" class="rail-icon"><path d="M3 5h18v14H3z M7 14l3-4 4 3 3-5"/></svg>Supervisor view</button>
+    <button id="open-board"><svg viewBox="0 0 24 24" aria-hidden="true" class="rail-icon"><path d="M4 7h16l-4-4M20 17H4l4 4"/></svg>Arrivals &amp; departures</button>
+    <button id="open-perf"><svg viewBox="0 0 24 24" aria-hidden="true" class="rail-icon"><path d="M4 3v17h17M8 15v-5M13 15V5M18 15V8"/></svg>Section performance</button>
+    <div class="side-caption">Display &amp; filters</div>
     <label>Map mode
       <select id="mode"><option value="geo">Geographical</option><option value="schematic">Schematic (Control Office)</option></select>
     </label>
@@ -71,7 +73,7 @@
     <label>Train search
       <input id="trainq" list="trainlist" placeholder="Train number or name" autocomplete="off"><datalist id="trainlist"></datalist>
     </label>
-    <div id="info" aria-live="polite"><p class="hint">Select a train or station on the map, or search above.</p></div>
+    <small id="nav-message" role="status"></small><div id="info" aria-live="polite"><p class="hint">Select a train or station on the map, or search above.</p></div>
   </nav>
   <section id="stage">
     <svg id="map" aria-label="Railway movement map">
@@ -81,9 +83,9 @@
     <div id="note" class="overlay"></div>
     <div class="zoom overlay"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit">Fit</button></div>
     <aside id="right-panel">
-      <button id="right-panel-toggle" type="button" aria-label="Collapse right panel">▸</button>
+      <button id="right-panel-toggle" aria-expanded="true" type="button" aria-label="Collapse right panel">▸</button>
       <section id="running-panel" aria-label="Section-wise train running position">
-        <h2>SECTION-WISE TRAIN RUNNING POSITION</h2>
+        <h2>Section-wise train running position</h2>
         <table id="status-table">
           <thead><tr><th title="Monitoring section">Section</th><th title="Total active trains">Total</th><th title="Right time or early">TR</th><th title="Late above 0 and up to 10 minutes">≤10</th><th title="Late above 10 and up to 30 minutes">11–30</th><th title="Late above 30 minutes">&gt;30</th><th title="No fresh running report">NR</th></tr></thead>
           <tbody></tbody>
@@ -92,10 +94,10 @@
         <div class="coverage-meta"><span id="last-report">Last update –</span><span id="unassigned">Unassigned –</span></div>
       </section>
       <section id="selected-timing" aria-label="Selected train timing comparison">
-        <h2>TRAIN TIMING COMPARISON</h2>
+        <h2>Train timing comparison</h2>
         <div id="timing-content"><p>Select a train.</p></div>
       </section>
-      <section id="legend-panel"><h2>TRAIN COLOUR INDEX</h2><div id="legend"></div></section>
+      <section id="legend-panel"><h2>Train colour index</h2><div id="legend"></div></section>
     </aside>
     <small id="credit" class="overlay">Track geometry and station positions © OpenStreetMap contributors (ODbL) via TrainRadar · Land: Natural Earth · Fallback timings: pjay-in archive (CC BY 4.0) · Live reports on request: Loko / Where Is My Train (unofficial)</small>
   </section>
@@ -110,21 +112,21 @@
   <button id="full">Full screen</button>
 </footer>
 <dialog id="supervisor" aria-label="Supervisor view">
-  <div class="su-head"><strong>Supervisor view</strong><span id="su-clock"></span><label class="page-control"><input type="checkbox" id="su-cycle"> Cycle lists · 12s</label><button id="su-full">Full screen</button><button id="su-close">Back to map</button></div>
+  <div class="su-head"><strong><svg viewBox="0 0 24 24" aria-hidden="true" class="rail-icon"><path d="M6 17V6Q6 3 12 3T18 6V17H6ZM7 10H17M9 14h.5M14.5 14h.5M9 17l-4 5M15 17l4 5M7 20H17"/></svg>BRC · Supervisor</strong><span id="su-clock"></span><label class="page-control"><input type="checkbox" id="su-cycle"> Cycle lists · 12s</label><button id="su-full">Full screen</button><button id="su-close">Back to map</button></div>
   <div class="su-head"><div id="su-tabs"></div>
     <select id="su-dir" aria-label="Train direction"><option value="">All directions</option><option>UP</option><option>DOWN</option><option value="UNASSIGNED">Direction unassigned</option></select>
     <select id="su-class" aria-label="Service group"><option value="">All services</option></select>
   </div>
   <div class="su-head"><span id="su-coverage"></span><span id="su-key"></span></div>
-  <div id="su-monitor"><span id="su-state"></span><button id="su-next"></button><button id="su-feed" hidden>Local file</button><button id="su-changes" aria-expanded="false">Scheduled in/out · 10 min</button><span>RT = on time or early / matched · Last interval: lost / regained min</span></div>
+  <div id="su-monitor"><span id="su-state"></span><button id="su-next"></button><button id="su-feed" hidden>Local file</button><button id="su-changes" aria-expanded="false">In/out · 10 min</button><span>RT = on time or early / matched · Lost or regained minutes</span></div>
   <div id="su-log" hidden></div>
   <div id="su-body"></div>
-  <small>Through trains appear on each board and count once in Division. Leg end is scheduled. TT and actual refer to the same event. AVG is interval speed in km/h. Reports on request. Unofficial · Not for train control</small>
+  <small>Through trains count once in Division. TT and actual refer to the same event. AVG = interval speed in km/h. Unofficial · Not for train control</small>
 </dialog>
 <dialog id="perf" aria-label="Section performance"><div class="pbar"><strong>Section performance</strong><select id="pbasis" aria-label="Section basis"><option value="schedule">Scheduled leg</option><option value="observed">Last observed interval</option></select><select id="pgroup" aria-label="Performance section"></select><button id="pclose">Close</button></div><div id="pbody"></div><div class="pbar"><input id="pnumber" list="trainlist" placeholder="Train number" aria-label="Train number" maxlength="5"><button id="phistory">Check delay history</button></div><select hidden id="hstation" aria-label="History station"></select><div id="history" role="status"></div><small>Loko · unofficial passenger reports · Not for train control</small></dialog>
 <dialog id="hub"><div class="hub-top"><strong>Arrivals &amp; departures</strong><button id="hub-close" aria-label="Close station board">✕</button></div>
 <div id="hub-tabs"></div><div class="hub-tools"><select id="hub-hours" aria-label="Hours ahead"><option value="1">Next hour</option><option value="3" selected>Next 3 hours</option><option value="6">Next 6 hours</option></select><select id="hub-type" aria-label="Events"><option value="">All events</option><option value="arr">Arrivals</option><option value="dep">Departures</option><option value="pass">Passes</option></select><button id="hub-live">Check live station</button></div>
 <p id="hub-state" role="status"></p><div id="hub-scroll"><table><thead><tr><th>Train</th><th>Event</th><th>TT</th><th>Actual</th><th>Expected</th><th>Δ min</th><th>PF</th><th>Report</th></tr></thead><tbody id="hub-rows"></tbody></table></div><small>IST · Includes previous hour · All sections · Loko / public timetable · Unofficial · Not for train control</small></dialog>
-<script type="module" src="./app.js?v=20261219-monitor1"></script>
+<script type="module" src="./app.js?v=20261219-radar14"></script>
 </body>
 </html>
