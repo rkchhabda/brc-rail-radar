@@ -12,9 +12,14 @@ let last = 0
 
 export const isoDate = istDay => new Date(istDay * 86400_000).toISOString().slice(0, 10)
 
-export async function requestLive(number, istDay, fetchImpl = fetch, now = Date.now()) {
+// Keep distinct services separate even when the upstream request only accepts a number.
+export function reportKey(number, istDay, provider = PROVIDER, variant = '') {
+  return JSON.stringify([provider, String(number), istDay, variant])
+}
+export async function requestLive(number, istDay, fetchImpl = fetch, now = Date.now(), provider = PROVIDER, variant = '') {
+  if (provider !== PROVIDER) throw new Error('Unverified live provider')
   if (!/^\d{5}$/.test(number)) throw new Error('Invalid train number')
-  const date = isoDate(istDay), key = number + '@' + date
+  const date = isoDate(istDay), key = reportKey(number, istDay, provider, variant)
   const hit = cache.get(key)
   if (hit && now - hit.at < CACHE_MS) return { raw: hit.raw, cached: true, at: hit.at }
   if (now - last < SPACING_MS) throw new Error('Please wait a few seconds before checking again')
@@ -27,6 +32,8 @@ export async function requestLive(number, istDay, fetchImpl = fetch, now = Date.
   if (res.status === 429) throw new Error('Live service is busy (rate limited); try again shortly')
   if (!res.ok) throw new Error('No live report available (HTTP ' + res.status + ')')
   const raw = await res.json()
+  // Validate before caching so a mismatched response cannot poison the next check.
+  readLive(raw, number, istDay, now)
   cache.set(key, { raw, at: now })
   if (cache.size > 30) cache.delete(cache.keys().next().value)
   return { raw, cached: false, at: now }
@@ -46,13 +53,15 @@ export function readLive(raw, number, istDay, now = Date.now()) {
   if (!Number.isFinite(stamp) || stamp > now + 2 * 60_000) throw new Error('Report has no valid update time')
   const cancelled = o.cancelled === true || o.is_cancelled === true || o.status === 'CANCELLED'
   const rows = o.days_schedule.filter(r => r && typeof r === 'object').map(r => {
-    const observed = t => t !== undefined && r.source !== 'eta' && r.eta !== true && t <= stamp
-    const aa = epoch(r.actual_arrival_tm), ad = epoch(r.actual_departure_tm)
+    const observed = t => t !== undefined && String(r.source).toLowerCase() !== 'eta' &&
+      r.eta !== true && t <= stamp && t <= now
+    const aa = epoch(r.actual_arrival_tm), dep = epoch(r.actual_departure_tm)
+    const ad = dep !== undefined && aa !== undefined && dep < aa ? undefined : dep
     return {
       code: String(r.station_code || r.stationCode || '').toUpperCase(),
       stops: r.stops !== false,
       schArr: epoch(r.sch_arrival_tm), schDep: epoch(r.sch_departure_tm),
-      arr: aa, dep: ad !== undefined && aa !== undefined && ad < aa ? undefined : ad,
+      arr: aa, dep: ad,
       arrObserved: observed(aa), depObserved: observed(ad),
       delayArr: num(r.delay_in_arrival), delayDep: num(r.delay_in_departure),
       platform: r.platform ? String(r.platform) : undefined, current: r.curStn === true
@@ -61,8 +70,12 @@ export function readLive(raw, number, istDay, now = Date.now()) {
   const cur = String(o.curStn || '').toUpperCase()
   let latest = null
   for (const r of rows) {
-    if (r.depObserved) latest = { code: r.code, event: 'departed', at: r.dep, delay: r.delayDep }
-    else if (r.arrObserved) latest = { code: r.code, event: 'arrived', at: r.arr, delay: r.delayArr }
+    if (!r.code || cancelled) continue
+    // A response may contain repeated visits or rows out of chronological order.
+    if (r.arrObserved && (!latest || r.arr > latest.at))
+      latest = { code: r.code, event: 'arrived', at: r.arr, delay: r.delayArr }
+    if (r.depObserved && (!latest || r.dep >= latest.at))
+      latest = { code: r.code, event: 'departed', at: r.dep, delay: r.delayDep }
   }
   const ageMin = Math.max(0, (now - stamp) / 60_000)
   return {
@@ -75,7 +88,8 @@ export function readLive(raw, number, istDay, now = Date.now()) {
 export function _resetForTests() { cache.clear(); last = 0 }
 
 export function classifyDelay(report) {
-  if (!report || report.cancelled) return 'cancelled'
+  if (!report || report.old) return 'no-report'
+  if (report.cancelled) return 'cancelled'
   const delay = report.latest?.delay
   if (!Number.isFinite(delay)) return 'no-report'
   if (delay <= 0) return 'right'

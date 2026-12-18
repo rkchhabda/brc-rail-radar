@@ -1,6 +1,6 @@
 import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState } from './sim.js'
-import { requestLive, readLive, isoDate, classifyDelay } from './live.js'
-import { LiveDataManager } from './live-manager.js'
+import { reportKey, PROVIDER, isoDate, classifyDelay } from './live.js?v=1e1'
+import { LiveDataManager } from './live-manager.js?v=1e1'
 import { MAIN_SECTIONS, MONITORING_GROUPS } from './network-config.js'
 
 const $ = id => document.getElementById(id)
@@ -30,7 +30,11 @@ let zoom = 1, dx = 0, dy = 0, W = 1000, H = 700
 let paused = false, rate = 1, live = true, base = Date.now(), epoch = performance.now()
 let selTrain = '', selStation = '', lastFrame = 0, lastInfo = 0, runs = new Map()
 const markers = new Map(), pins = new Map()
-const liveReports = new Map() // train -> { day, auto, status, report, error, cached }
+const liveReports = new Map() // provider + number + origin date + timetable variant
+const selectedDays = new Map()
+let selectionRevision = 0
+const variantFor = n => runs.get(n)?.leg[13] ?? ''
+const keyFor = (n, day) => reportKey(n, day, PROVIDER, variantFor(n))
 let infoHold = false
 const liveManager = new LiveDataManager()
 const simNow = () => live ? Date.now() : base + (paused ? 0 : (performance.now() - epoch) * rate)
@@ -402,6 +406,8 @@ function trainTimeline(n) {
 function trainTimingComparison(n) {
   const scheduled = trainTimeline(n)
   const report = currentReport(n)
+  if (live && selectedDays.has(n) && selectedDays.get(n) !== suggestedRunDay(n).day)
+    return '<p>Different run date selected. See the dated report in the sidebar.</p>'
   const reportRows = report?.rows || []
   const observed = new Map(reportRows.map(r => [r.code, r]))
   const formatScheduled = ms => ms == null ? '—' : hms(ms).slice(0, 5)
@@ -436,10 +442,15 @@ function suggestedRunDay(n) {
   return { day, auto: 'today (train not running in view)' }
 }
 function liveEntry(n) {
-  const prev = liveReports.get(n)
-  if (prev && prev.auto !== 'set manually' && prev.day !== suggestedRunDay(n).day) liveReports.delete(n)
-  if (!liveReports.has(n)) { const s = suggestedRunDay(n); liveReports.set(n, { day: s.day, auto: s.auto, status: 'idle' }) }
-  return liveReports.get(n)
+  const suggested = suggestedRunDay(n)
+  const manual = selectedDays.get(n)
+  const day = manual ?? suggested.day
+  const key = keyFor(n, day)
+  if (!liveReports.has(key)) {
+    liveReports.set(key, { key, day, auto: manual == null ? suggested.auto : 'set manually', status: 'idle' })
+    if (liveReports.size > 60) liveReports.delete(liveReports.keys().next().value)
+  }
+  return liveReports.get(key)
 }
 const minutes = d => d === undefined ? '' : (d > 0 ? '+' : '') + Math.round(d) + ' min'
 const istClock = ms => ms === undefined ? '' : fmtTime(ms)
@@ -476,8 +487,12 @@ async function checkLive(n) {
   e.status = 'loading'; e.error = null; renderInfo()
   try {
     const day = e.day
-    const entry = await liveManager.request(n, day)
-    if (day !== e.day) return
+    const revision = selectionRevision
+    const entry = await liveManager.request(n, day, variantFor(n))
+    if (revision !== selectionRevision || n !== selTrain || !live || liveEntry(n) !== e) {
+      if (e.status === 'loading') e.status = e.report ? 'ok' : 'idle'
+      return
+    }
     if (entry.unavailable) throw new Error(entry.reason)
     e.report = entry.report; e.cached = entry.cached; e.status = 'ok'
   } catch (err) {
@@ -489,8 +504,7 @@ async function checkLive(n) {
 function drawReported() {
   const layer = $('reported'); layer.replaceChildren()
   if (!live || $('movement-mode').value === 'scheduled') return
-  for (const [n, e] of liveReports) {
-    if (!runs.has(n)) continue
+  for (const n of runs.keys()) {
     const rep = currentReport(n), code = rep?.latest?.code || rep?.current
     if (!rep || !code || rep.cancelled || rep.old || !rep.latest) continue
     const p = data.stations[code] && stationXY(code)
@@ -550,6 +564,7 @@ function renderInfo() {
 }
 
 function pickTrain(n) {
+  if (selTrain !== n) selectionRevision++
   infoHold = false
   $('refresh-live').textContent = 'Check active train report'
   selTrain = n; selStation = ''; $('trainq').value = n; $('stationq').value = ''
@@ -558,6 +573,7 @@ function pickTrain(n) {
   $('info').scrollIntoView({block:'nearest'})
 }
 function pickStation(c) {
+  selectionRevision++
   if (!data.stations[c]) return
   infoHold = false
   selStation = c; selTrain = ''; $('stationq').value = c; $('trainq').value = ''
@@ -589,13 +605,14 @@ async function refreshVisibleReports() {
   const numbers = [...runs.keys()]
   if (!numbers.length) { button.textContent = 'No active trains · Retry'; return }
   const n = numbers.includes(selTrain) ? selTrain : numbers.sort((a,b) =>
-    (liveReports.get(a)?.report?.stamp || 0) - (liveReports.get(b)?.report?.stamp || 0))[0]
+    (currentReport(a)?.stamp || 0) - (currentReport(b)?.stamp || 0))[0]
+  selectedDays.delete(n)
   pickTrain(n)
   button.disabled = true
   button.textContent = 'Checking ' + n + '…'
   try { await checkLive(n) } finally {
     button.disabled = false
-    button.textContent = liveEntry(n).report ? 'Refresh ' + n + ' report' : 'Retry ' + n + ' report'
+    button.textContent = selTrain !== n ? 'Check active train report' : liveEntry(n).report ? 'Refresh ' + n + ' report' : 'Retry ' + n + ' report'
   }
 }
 
@@ -676,7 +693,7 @@ function bindControls() {
       const select = $('colour-mode'), values = ['category', 'punctuality', 'direction', 'availability']
       select.value = values[(values.indexOf(select.value) + 1) % values.length]
       legend()
-    } else if (e.key === 'Escape') { selTrain = selStation = ''; $('stationq').value = $('trainq').value = ''; $('info')._content = null; $('timing-content').textContent = 'Select a train.'; highlight(); $('info').innerHTML = '<p class="hint">Select a train or station on the map, or search above.</p>' }
+    } else if (e.key === 'Escape') { selectionRevision++; selTrain = selStation = ''; $('stationq').value = $('trainq').value = ''; $('info')._content = null; $('timing-content').textContent = 'Select a train.'; highlight(); $('info').innerHTML = '<p class="hint">Select a train or station on the map, or search above.</p>' }
   })
   const info = $('info')
   $('refresh-live').textContent = 'Check active train report'
@@ -693,7 +710,7 @@ function bindControls() {
     if (t.dataset.st) pickStation(t.dataset.st)
     else if (t.dataset.tr) pickTrain(t.dataset.tr)
     else if (t.dataset.live && selTrain) checkLive(selTrain)
-    else if (t.dataset.liveDay && selTrain) { const en = liveEntry(selTrain); en.day += Number(t.dataset.liveDay); en.auto = 'set manually'; en.report = null; en.status = 'idle'; infoHold = false; renderInfo(); drawReported() }
+    else if (t.dataset.liveDay && selTrain) { selectionRevision++; selectedDays.set(selTrain, liveEntry(selTrain).day + Number(t.dataset.liveDay)); infoHold = false; renderInfo(); drawReported() }
   })
   setInterval(health, 2000)
 }
@@ -734,7 +751,7 @@ function ageReport(report) {
   return report
 }
 function currentReport(n) {
-  const entry = liveReports.get(n)
+  const entry = liveReports.get(keyFor(n, suggestedRunDay(n).day))
   if (!live || !entry?.report || entry.day !== suggestedRunDay(n).day) return null
   return ageReport(entry.report)
 }
@@ -827,7 +844,7 @@ function updateManagementAndDashboard() {
   table.append(fragment)
   if (body.innerHTML !== table.innerHTML) body.replaceChildren(...table.children)
   $('unassigned').textContent = 'Unassigned ' + (divisionNumbers.size - assigned.size)
-  const stats = liveManager.stats()
+  const lastStamp = Math.max(0, ...[...divisionNumbers].map(n => currentReport(n)?.stamp || 0))
   const stale = [...divisionNumbers].filter(n => currentReport(n)?.old).length
   $('coverage').textContent = `Report coverage: ${valid}/${divisionNumbers.size} · stale ${stale}`
   if ($('movement-mode').value === 'reported') $('note').textContent =
@@ -836,7 +853,7 @@ function updateManagementAndDashboard() {
     'Report assisted · matching departures only, otherwise scheduled. Diamonds show last reports.'
   else if (pins.size) $('note').textContent = `${pins.size} stations · ${mode === 'geo' ? 'Geographical' : 'Schematic'} · scheduled movement`
   $('right-percent').textContent = `RT% ${valid ? ((divisionBucket.right / valid) * 100).toFixed(1) + '%' : '—'}`
-  if ($('last-report')) $('last-report').textContent = `Last update ${stats.lastSuccess ? fmtTime(stats.lastSuccess) : '—'} IST`
+  if ($('last-report')) $('last-report').textContent = `Last update ${lastStamp ? fmtTime(lastStamp) : '—'} IST`
 }
 
 async function init() {

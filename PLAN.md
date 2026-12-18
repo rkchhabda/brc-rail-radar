@@ -34,11 +34,13 @@ Done when: a sample check of 100 trains against the printed WTT shows no wrong t
 
 ## Phase 1E — Live reports, speed and sectional performance
 
-**Planned · next development work · 18 December 2026**
+**In progress · 18 December 2026**
 
 Start with the existing public dashboard. Phase 1D review continues in parallel. Keep Phase 2 expansion and Phase 3 ICMS integration independent of this pilot. No change to the public snapshot, Windows executable or wall configuration is required for this planning update.
 
 ### 1E.1 — Establish what the providers actually report
+
+[Live data audit](LIVE_DATA_AUDIT.md) — One WIMT-requested response inspected. No explicit measured speed identified. The cache and report-selection fixes passed 26 local tests. Ixigo and RedBus response validation remains pending. Current speed stays unavailable. Continue with verified sectional averages under 1E.2.
 
 1. Review the [Loko API documentation](https://loko.devh.in/docs) and the current flow through `live.js`, `live-manager.js` and `app.js`. Start with WIMT on `POST /api/v1/train/live/status`. Check Ixigo and RedBus separately through explicit user selections. Verify each provider identifier and response shape before enabling it. Never fan out requests on one click.
 2. For a selected train and origin date, compare a moving run, a halt and a train crossing midnight as examples become available. Record field paths, units, timestamps, nulls and evidence in `LIVE_DATA_AUDIT.md`. Distinguish documented, observed, derived and unverified fields. Capture no raw passenger or restricted records in Git. Use synthetic fixtures for repeatable tests.

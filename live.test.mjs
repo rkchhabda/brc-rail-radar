@@ -43,7 +43,7 @@ test('flags old reports', () => {
 test('one POST per click, cached 60 s, spaced 3 s, no credentials or referrer', async () => {
   _resetForTests()
   const calls = []
-  const fake = async (url, init) => { calls.push([url, init]); return { ok: true, status: 200, json: async () => fixture() } }
+  const fake = async (url, init) => { calls.push([url, init]); return { ok: true, status: 200, json: async () => fixture({train_number: JSON.parse(init.body).train_number}) } }
   await requestLive('00001', day, fake, now)
   assert.equal(calls.length, 1)
   const [url, init] = calls[0]
