@@ -26,14 +26,3 @@ test('listed rake stays bound to dated station response',()=>{
   assert.equal([...events.values()][0].rake,'SLR A1 B1')
   assert.throws(()=>stationEvents({station:{code:'BH'},trains:[train]},'BRC'))
 })
-
-import {parseRegister} from './network-config.js'
-test('block register preserves status and cross-midnight IST times, rejects bad or duplicate rows',()=>{
-  const header='board,from,to,direction,start_ist,end_ist,status,reference\n'
-  const row='1,BH,MYG,UP,2026-12-18 23:40,2026-12-19 00:20,Proposed,EXAMPLE'
-  const [r]=parseRegister(header+row)
-  assert.equal(r.end-r.start,40*60000)
-  assert.equal(r.status,'Proposed')
-  assert.equal(r.board,'group-1')
-  for(const bad of [row+'\n'+row,row.replace('UP','XX'),row.replace('12-18','02-30'),row.replace('12-19','12-18')]) assert.throws(()=>parseRegister(header+bad))
-})

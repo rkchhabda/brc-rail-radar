@@ -1,7 +1,7 @@
 import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, durationMatch, performanceSummary, checkedDistances, performanceFor, averageKmh } from './sim.js?v=super1'
 import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=super1'
 import { LiveDataManager } from './live-manager.js?v=super1'
-import { MAIN_SECTIONS, MONITORING_GROUPS, parseRegister, routeInfo, classes, trainClass } from './network-config.js?v=super1'
+import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, classes, trainClass } from './network-config.js?v=super2'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -1156,7 +1156,6 @@ function renderSupervisor(){
   const ms=simNow(), {day,tod}=istParts(ms)
   $('su-clock').textContent=(live?'Current':'Replay')+' · '+fmtDate(ms)+' · '+fmtTime(ms)+' IST'
   const dir=$('su-dir').value, kind=$('su-class').value
-  renderBlocks(ms,dir)
   const buckets={UP:[],DOWN:[],UNASSIGNED:[]}
   let count=0, covered=0, through=0
   suEntries.clear()
@@ -1264,41 +1263,4 @@ $('su-body').onclick=async e=>{
   if(result.unavailable) Object.assign(entry,{status:'error',error:result.reason})
   else Object.assign(entry,{status:'ok',report:result.report,cached:result.cached})
   frame(true)
-}
-
-let blocks=[], registerVersion=0
-function renderBlocks(ms,dir){
-  const filtered=blocks.filter(r=>(!selectedBoard || r.board===selectedBoard) &&
-    (!dir || r.dir===dir || (r.dir==='BOTH' && dir!=='UNASSIGNED')))
-  const current=filtered.filter(r=>r.start<=ms && r.end>ms)
-  $('block-summary').textContent='Maintenance blocks · '+(!live?'Replay · hidden':!blocks.length?'No register loaded':
-    current.length+' within recorded times · '+filtered.length+' entries in view')
-  const format=at=>new Date(at+19800000).toISOString().slice(0,16).replace('T',' ')
-  const html=!live || !filtered.length?'':`<table><thead><tr><th>Board</th><th>Section</th><th>Line</th><th>Start IST</th><th>End IST</th><th>Recorded status</th><th>Reference</th></tr></thead><tbody>${filtered.map(r=>`<tr class="${current.includes(r)?'window':''}"><td>${groupLabel(r.board)}</td><td>${esc(r.a)}–${esc(r.b)}</td><td>${r.dir}</td><td>${format(r.start)}</td><td>${format(r.end)}</td><td>${esc(r.status)}</td><td>${esc(r.ref)}</td></tr>`).join('')}</tbody></table>`
-  const box=$('block-rows')
-  if(box._last!==html){box.innerHTML=html;box._last=html}
-}
-$('block-file').onchange=async e=>{
-  const file=e.target.files[0]
-  if(!file) return
-  const version=++registerVersion
-  blocks=[]
-  $('block-error').textContent=''
-  renderSupervisor()
-  try{
-    if(file.size>500000) throw new Error('Choose a register under 500 KB.')
-    const text=await file.text()
-    if(version!==registerVersion) return
-    blocks=parseRegister(text)
-  }catch(error){
-    if(version===registerVersion) $('block-error').textContent=error.message
-  }
-  renderSupervisor()
-}
-$('block-clear').onclick=()=>{
-  registerVersion++
-  blocks=[]
-  $('block-file').value=''
-  $('block-error').textContent=''
-  renderSupervisor()
 }

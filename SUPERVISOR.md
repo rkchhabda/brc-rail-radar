@@ -25,12 +25,8 @@ These are visual groups, not maximum speeds or precedence instructions. The snap
 
 The coaches column shows a listed formation if present in the local snapshot or a fresh matching Loko station report. To request a station report, open Arrival & departure boards and choose Check live station. Missing or conflicting formations cannot confirm the actual consist.
 
-## Maintenance blocks
-
-The optional local register is a display aid. No block source is connected by default. Expand **Maintenance blocks** to download the header template, then choose a plain CSV file. Use one row per entry, with no commas inside fields. Use a board number 1–4, station codes, UP/DOWN/BOTH, start and end in YYYY-MM-DD HH:MM IST format, supplied status and reference. The app rejects invalid rows and identical duplicates. The file stays in tab memory and clears on reset or page reload. Only use data approved for this environment.
-
-The time highlight only compares the clock with the entered interval. It can include proposed or cancelled entries. Read the supplied status and confirm the authoritative register. No block is inferred from a timetable gap. The dashboard is not an occupancy display or authority to regulate trains or grant maintenance blocks. No bunching alerts are enabled.
+The dashboard is for supervisory information only. It does not establish track occupancy or authorise train regulation.
 
 ## Verification
 
-45 Node tests passed. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, local register filtering and clearing, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response or private register is part of the public build. Windows packaging, field acceptance and continuous monitoring remain outstanding.
+44 Node tests passed. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response is part of the public build. Windows packaging, field acceptance and continuous monitoring remain outstanding.

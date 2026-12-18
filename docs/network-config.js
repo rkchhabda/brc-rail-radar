@@ -79,28 +79,3 @@ export const SECTION_OPTIONS = [
   { value: '', label: 'All Sections', kind: 'all' },
   ...MONITORING_GROUPS.map(g=>({value:g.id,label:g.name+' · '+g.description,kind:'board'}))
 ]
-
-// Read-only local register. A duration or timetable gap never creates a block.
-export function parseRegister(text) {
-  const [header,...lines]=text.trim().split(/\r?\n/)
-  if(header.trim().toLowerCase()!=='board,from,to,direction,start_ist,end_ist,status,reference' || !lines.length)
-    throw new Error('Expected the template header and at least one row.')
-  const timestamp=value=>{
-    if(!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(value)) return NaN
-    const ms=Date.parse(value.replace(' ','T')+':00+05:30')
-    if(!Number.isFinite(ms) || new Date(ms+19800000).toISOString().slice(0,16).replace('T',' ')!==value) return NaN
-    return ms
-  }
-  const seen=new Set()
-  return lines.map((line,i)=>{
-    const fields=line.split(',').map(v=>v.trim())
-    const [id,a,b,dir,s,t,status,ref]=fields
-    const start=timestamp(s), end=timestamp(t), key=JSON.stringify(fields)
-    if(fields.length!==8 || !/^[1-4]$/.test(id) || !/^[A-Z0-9]{2,6}$/.test(a) ||
-       !/^[A-Z0-9]{2,6}$/.test(b) || a===b || !['UP','DOWN','BOTH'].includes(dir) ||
-       !(end>start) || !status || !ref || seen.has(key))
-      throw new Error('Invalid or duplicate register row '+(i+2)+'. Check station codes, direction and IST dates.')
-    seen.add(key)
-    return {board:'group-'+id,a,b,dir,start,end,status,ref}
-  }).sort((a,b)=>a.start-b.start)
-}

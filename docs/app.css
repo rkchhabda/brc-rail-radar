@@ -228,9 +228,3 @@ body.wall #right-panel{width:270px}
 #su-body section[data-dir=UNASSIGNED]{flex-grow:.6}
 #su-body section:only-child{flex-grow:1}
 @media(min-width:1950px){#su-body{display:grid;grid-template-columns:1fr 1fr}#su-body section:only-child,#su-body section[data-dir=UNASSIGNED]{grid-column:1/-1}}
-#block-list{background:#112b3b;padding:.38em .6em;max-height:35%;overflow:auto}
-#block-list a{color:#83e9da}
-#block-list .su-head{margin:.4em 0}
-#block-rows th{top:0}
-#block-rows tr.window td{background:#403623;color:#ffe2a3}
-#block-error{color:#ffaaaa}
