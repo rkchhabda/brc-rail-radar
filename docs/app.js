@@ -1,4 +1,4 @@
-import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, durationMatch, performanceSummary, checkedDistances, performanceFor, averageKmh } from './sim.js?v=super1'
+import { DAY, IST_OFFSET, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, durationMatch, performanceSummary, checkedDistances, performanceFor, averageKmh } from './sim.js?v=super1'
 import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=super1'
 import { LiveDataManager } from './live-manager.js?v=super1'
 import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, itinerary, lineType, runningInfo, classes, trainClass } from './network-config.js?v=lines1'
@@ -978,6 +978,10 @@ async function init() {
   if (localStorage.getItem('brc-sidebar-collapsed') === '1') toggleSidebar(true)
   if (localStorage.getItem('brc-dashboard-collapsed') === '1') toggleDashboard(true)
   bindControls(); legend(); drawStatic(); health()
+  if (VIEW.get('view')==='boards'){
+    $('su-cycle').checked=true
+    openSupervisor('four')
+  }
   if (WALL) {
     // Unattended display: re-fit on resize and reload every 6 h to pick up new data feeds.
     window.addEventListener('resize', () => setTimeout(fit, 200))
@@ -1211,6 +1215,52 @@ function composition(n,day) {
   return listed.size?[...listed][0]+' · Loko listing':'—'
 }
 
+// A dated service can span boards. The division count is taken before projection.
+function fourBoards(buckets,dir){
+  return MONITORING_GROUPS.map(g=>{
+    const byDir=Object.entries(buckets).map(([d,rows])=>[d,rows.filter(r=>r.groups.includes(g.id)).sort((a,b)=>a.start-b.start)])
+    const all=byDir.flatMap(([,rows])=>rows)
+    const lists=byDir.map(([d,rows])=>{
+      if((dir && d!==dir)||(!dir && !rows.length && d==='UNASSIGNED')) return ''
+      const name=d==='UNASSIGNED'?'Unassigned':d
+      return `<div class="direction-band" data-dir="${d}" style="flex-grow:${rows.length?Math.min(rows.length,6):0}">
+        <div class="dir-label">${name} · ${rows.length}</div>
+        ${rows.length?`<div class="board-scroll" tabindex="0" aria-label="${g.name} ${name}" data-scroll="${g.id}-${d}">${rows.map(r=>r.compact).join('')}</div>`:''}</div>`
+    }).join('')
+    return `<article class="board-panel" data-panel="${g.id}">
+      <div class="board-title"><button data-focus="${g.id}" title="${esc(g.description)} · Open full board">${g.name} ›</button>
+        <span>${all.length} scheduled · ${all.filter(r=>r.reported).length} reported</span></div>
+      <div class="board-cols board-labels"><span>Train</span><span>Leg · TT end</span><span>Last event</span><span>TT</span><span>Actual</span><span>Δ min</span><span>AVG</span><span>Report</span></div>
+      ${lists}</article>`
+  }).join('')
+}
+
+function compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups}){
+  const leg=l[1]+'→'+l[2]
+  const plan=format(((day0*DAY+l[4])-IST_OFFSET)*1000)
+  const delta=diff==null?'':diff<=0?'rt':diff<=10?'minor':diff<=30?'late':'severe'
+  const status=event?event.code+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr'):reason
+  const detail=label+' · '+leg+' · '+groupText(groups)
+  return `<div class="board-cols board-run">
+    <button data-sel="${esc(key)}" style="background:${color}" title="${esc(detail)}">${esc(l[0])}</button>
+    <span title="${esc(detail)}">${esc(leg)} ${plan}</span>
+    <span title="${esc(status)}${report?' · Updated '+format(report.stamp):''}">${esc(status)}</span>
+    <span>${format(scheduled)}</span><span>${format(event?.at)}</span><strong class="${delta}">${signed}</strong>
+    <span title="${last?esc(last.a+'–'+last.b)+' · '+format(last.at)+' · km/h':'No matched interval'}">${last?.avg!=null?Math.round(last.avg):'—'}</span>
+    ${live?`<button data-query="${esc(key)}" aria-label="Check report for ${esc(l[0])}" ${e?.status==='loading'?'disabled':''}>Check</button>`:'<span>—</span>'}</div>`
+}
+
+// Page long lists without requesting reports or disturbing keyboard navigation.
+function advanceLists(){
+  if(!$('supervisor').open || selectedBoard!=='four' || !$('su-cycle').checked) return
+  for(const pane of $('su-body').querySelectorAll('.board-scroll')){
+    if(pane.matches(':hover,:focus-within') || pane.scrollHeight<=pane.clientHeight) continue
+    const bottom=pane.scrollTop+pane.clientHeight
+    const next=[...pane.children].find(row=>row.offsetTop+row.offsetHeight>bottom+1)
+    pane.scrollTop=next && next.offsetTop>pane.scrollTop && bottom<pane.scrollHeight-1 ? next.offsetTop : 0
+  }
+}
+setInterval(advanceLists,12000)
 let selectedBoard=''
 const suEntries=new Map()
 function renderSupervisor(){
@@ -1218,6 +1268,7 @@ function renderSupervisor(){
   const ms=simNow(), {day,tod}=istParts(ms)
   $('su-clock').textContent=(live?'Current':'Replay')+' · '+fmtDate(ms)+' · '+fmtTime(ms)+' IST'
   const dir=$('su-dir').value, kind=$('su-class').value
+  const grid=selectedBoard==='four'
   const buckets={UP:[],DOWN:[],UNASSIGNED:[]}
   let count=0, covered=0, through=0
   suEntries.clear()
@@ -1227,7 +1278,7 @@ function renderSupervisor(){
     const info=runInfo(l,run.originDay)
     const {direction,groups}=info
     const n=l[0], cls=trainClass(data.trains[n])
-    if((dir && dir!==direction) || (kind && cls!==kind) || (selectedBoard && !groups.includes(selectedBoard))) continue
+    if((dir && dir!==direction) || (kind && cls!==kind) || (!grid && selectedBoard && !groups.includes(selectedBoard))) continue
     const day0=run.originDay, key=reportKey(n,day0,PROVIDER,l[13])
     if(suEntries.has(key)) continue
     suEntries.set(key,{n,day:day0,variant:l[13]})
@@ -1252,8 +1303,13 @@ function renderSupervisor(){
       const offset=istParts(t).day-day
       return fmtTime(t).slice(0,5)+(offset?' ('+(offset>0?'+':'')+offset+'d)':'')
     }
-    const formation=composition(n,day0)
     const [color,label]=classes[cls]
+    if(grid){
+      const compact=compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups})
+      buckets[direction].push({compact,groups,reported:!!event,start:day0*DAY+l[3]})
+      continue
+    }
+    const formation=composition(n,day0)
     const body=`<tr><td><button data-sel="${esc(key)}" style="background:${color}" title="${esc(label)}">${esc(n)}</button>
       <small>${esc(data.trains[n]?.name||label)}</small></td>
       <td>${esc(l[1])} → ${esc(l[2])}<small>${hms(l[3]).slice(0,5)}–${hms(l[4]).slice(0,5)} · ${groupText(groups)}</small><small>${lineLabel(info)}</small></td>
@@ -1266,22 +1322,23 @@ function renderSupervisor(){
     buckets[direction].push({body,start:day0*DAY+l[3]})
   }
   $('su-coverage').textContent=count+' scheduled · '+covered+' with reported events · '+through+' spanning boards'
-  const html=Object.entries(buckets).map(([name,rows])=>{
+  const html=grid?fourBoards(buckets,dir):Object.entries(buckets).map(([name,rows])=>{
     if((dir && dir!==name) || (!dir && !rows.length && name==='UNASSIGNED')) return ''
     return `<section data-dir="${name}"><h3>${name==='UNASSIGNED'?'Direction unassigned':name} · ${rows.length}</h3>
       ${rows.length?`<table><thead><tr><th>Train</th><th>Scheduled leg</th><th>Last event</th><th>TT</th><th>Actual</th><th>Δ min</th><th>AVG</th><th>Coaches</th><th>Report</th></tr></thead><tbody>${rows.sort((a,b)=>a.start-b.start).map(x=>x.body).join('')}</tbody></table>`:'<p>No active trains for this selection.</p>'}</section>`
   }).join('')
   const box=$('su-body')
   if(box._last!==html){
-    const scroll=new Map([...box.children].map(el=>[el.dataset.dir,el.scrollTop]))
+    const panes=()=>box.querySelectorAll('section,[data-scroll]')
+    const scroll=new Map([...panes()].map(el=>[el.dataset.scroll||el.dataset.dir,el.scrollTop]))
     const expanded=new Set([...box.querySelectorAll('details[open]')].map(el=>el.closest('tr').querySelector('[data-sel]').dataset.sel))
     box.innerHTML=html
     box._last=html
     for(const el of box.querySelectorAll('details')) el.open=expanded.has(el.closest('tr').querySelector('[data-sel]').dataset.sel)
-    for(const el of box.children) el.scrollTop=scroll.get(el.dataset.dir)||0
+    for(const el of panes()) el.scrollTop=scroll.get(el.dataset.scroll||el.dataset.dir)||0
   }
 }
-$('su-tabs').innerHTML='<button data-board="">Division</button>'+MONITORING_GROUPS.map(g=>`<button data-board="${g.id}" title="${esc(g.description)}">${g.name}</button>`).join('')
+$('su-tabs').innerHTML='<button data-board="four">Four boards</button><button data-board="">Division</button>'+MONITORING_GROUPS.map(g=>`<button data-board="${g.id}" title="${esc(g.description)}">${g.name}</button>`).join('')
 for(const key of ['premium','express','local']){
   const [color,label]=classes[key]
   $('su-class').add(new Option(label,key))
@@ -1289,23 +1346,30 @@ for(const key of ['premium','express','local']){
 }
 function switchBoard(id){
   selectedBoard=id
+  $('su-body').classList.toggle('four',id==='four')
+  $('supervisor').classList.toggle('board-view',id==='four')
   for(const b of $('su-tabs').children) b.setAttribute('aria-pressed',String(id===b.dataset.board))
   $('su-tabs').setAttribute('data-title',MONITORING_GROUPS.find(g=>g.id===id)?.description||'All boards')
   $('su-body').scrollTop=0
-  for(const el of $('su-body').children) el.scrollTop=0
+  for(const el of $('su-body').querySelectorAll('section,[data-scroll]')) el.scrollTop=0
   renderSupervisor()
 }
-$('open-supervisor').onclick=()=>{
+function openSupervisor(board){
   if(!data) return
   $('su-dir').value=$('direction').value
   $('su-class').value=$('category').value
   $('supervisor').showModal()
-  switchBoard($('section').value)
+  switchBoard(board)
 }
+$('open-supervisor').onclick=()=>openSupervisor($('section').value)
+$('open-four').onclick=()=>openSupervisor('four')
+$('su-full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+document.addEventListener('fullscreenchange',()=>{$('su-full').textContent=document.fullscreenElement?'Exit full screen':'Full screen'})
 $('su-close').onclick=()=>$('supervisor').close()
 $('su-tabs').onclick=e=>{if(e.target.hasAttribute('data-board')) switchBoard(e.target.dataset.board)}
 $('su-dir').onchange=$('su-class').onchange=renderSupervisor
 $('su-body').onclick=async e=>{
+  if(e.target.dataset.focus) return switchBoard(e.target.dataset.focus)
   const {sel,query}=e.target.dataset
   const x=suEntries.get(sel||query)
   if(!x) return
