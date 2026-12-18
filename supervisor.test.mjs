@@ -5,14 +5,24 @@ import {stationEvents} from './live.js'
 
 const route=(a,b)=>routeInfo(['12345',a,b])
 test('board boundaries use edges, including reverse direction',()=>{
-  for(const [a,b,id] of [['ST','MYG',1],['BH','MYG',1],['MYG','BRC',2],['BRC','PIO',2],['BRC','BJW',2],['BJW','GER',3],['ANND','CBY',3],['PIO','GDA',4],['ANND','GDA',4],['PRTN','EKNR',4],['DB','CTD',4],['VDA','KTNA',3],['BRC','PRTN',4],['CTD','TDRD',4]]){
+  for(const [a,b,id] of [['ST','MYG',1],['BH','MYG',1],['MYG','BRC',2],['BRC','PIO',2],['BRC','BJW',2],['BJW','GER',3],['ANND','CBY',3],['PIO','GDA',4],['ANND','GDA',4],['PRTN','EKNR',4],['DB','CTD',4],['VDA','KTNA',3],['VS','PRTN',4],['VS','BRC',2],['BH','DGFJ',1],['ND','MDSA',3],['MYG','DB',4],['CTD','TDRD',4]]){
     assert.deepEqual(route(a,b),{direction:'DOWN',groups:['group-'+id]})
     assert.deepEqual(route(b,a),{direction:'UP',groups:['group-'+id]})
   }
 })
+test('Pratapnagar services cross at VS and Vadtal belongs to GER',()=>{
+  assert.deepEqual(route('BRC','PRTN'),{direction:'DOWN',groups:['group-2','group-4']})
+  assert.deepEqual(route('PRTN','BRC'),{direction:'UP',groups:['group-4','group-2']})
+  for(const [a,b] of [['BJW','CYI'],['CYI','BJW']]) assert.deepEqual(route(a,b),{direction:'UNASSIGNED',groups:['group-2']})
+  for(const [a,b] of [['KBRV','VTL'],['VTL','KBRV']]) assert.deepEqual(route(a,b).groups,['group-3'])
+})
 test('through legs cover traversed boards and unknown routes never infer direction',()=>{
   assert.deepEqual(route('BH','ANND').groups,['group-1','group-2','group-3'])
   assert.deepEqual(route('GDA','BRC').groups,['group-4','group-2'])
+  for(const [a,b] of [['AKV','RAJ'],['MYGL','MKRL']]){
+    assert.deepEqual(route(a,b).groups,[])
+    assert.deepEqual(route(b,a).groups,[])
+  }
   assert.deepEqual(route('XYZ','GDA'),{direction:'UNASSIGNED',groups:[]})
   for(const group of MONITORING_GROUPS)for(const path of group.paths)for(let i=1;i<path.length;i++)assert.deepEqual(route(path[i-1],path[i]).groups,[group.id])
 })

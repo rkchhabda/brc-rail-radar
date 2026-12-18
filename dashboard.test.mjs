@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import { MONITORING_GROUPS } from './network-config.js'
 import { classifyDelay } from './live.js'
 
-test('four monitoring groups are distinct and preserve ANN/ANND aliases separately', () => {
+test('four monitoring groups are distinct and use ANND for Cambay', () => {
   assert.equal(MONITORING_GROUPS.length, 4)
   assert.equal(MONITORING_GROUPS[2].stations.includes('ANND'), true)
-  assert.equal(MONITORING_GROUPS[2].unresolved.includes('ANN'), true)
+  assert.equal(MONITORING_GROUPS[2].stations.includes('ANN'), false)
+  assert.deepEqual(MONITORING_GROUPS.map(g=>g.name),['ST Board','BRC Board','GER Board','GDA Board'])
 })
 
 test('division status buckets reconcile without overlap arithmetic', () => {

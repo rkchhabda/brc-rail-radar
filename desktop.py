@@ -30,7 +30,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 APP = "BRC Rail Radar"
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 DATA = Path(os.environ.get("BRC_DATA_DIR", Path(os.environ.get("LOCALAPPDATA", Path.home())) / "BRC-Rail-Radar"))
 FEEDS = DATA / "feeds"

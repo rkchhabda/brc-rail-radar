@@ -4,21 +4,21 @@ export const MAIN_SECTIONS = [
   'Vadodara – Godhra',
 ]
 
-// Each path is ordered in the DOWN direction. Boundaries belong to
+// Direction is withheld for board-only links below. Boundaries belong to
 // both adjoining paths, while any one edge belongs to only one board.
 const boards = [
-  ['ST–MYG', ['ST URN KSE GTX SYN KIM KSB PAO AKV BH CVJ NIU VRE PLJ LKD MYG']],
-  ['MYG–BRC–PIO–BJW', ['MYG ITA VRM MPR VS BRC', 'BRC BJW', 'BRC CYI PIO']],
-  ['BJW–GER · ANN–CBY · ANND–CBY · VDA–KTNA', ['BJW RNO NDR VDA ADD VXD ANND UTD ND GTE MHD NEP KANJ GER',
-    'ANND VLYN KRYR AGAS BHAL PTD PNDR NTN TRP YVP SAY KLWD CBY', 'VDA BO BCHN KTNA']],
-  ['PIO–GDA · ANND–GDA · BRC–PRTN–DB–EKNR · DB–CTD–TDRD', [
+  ['ST–MYG · BH–DGFJ', ['ST URN KSE GTX SYN KIM KSB PAO AKV BH CVJ NIU VRE PLJ LKD MYG', 'BH DGFJ']],
+  ['MYG–BRC–BJW · BRC–PIO · BJW–CYI', ['MYG ITA VRM MPR VS BRC', 'BRC BJW', 'BRC CYI PIO', 'BJW CYI']],
+  ['BJW–GER · ANND–CBY · VDA–KTNA · ND–MDSA · KBRV–VTL', ['BJW RNO NDR VDA ADD VXD ANND UTD ND GTE MHD NEP KANJ GER',
+    'ANND VLYN KRYR AGAS BHAL PTD PNDR NTN TRP YVP SAY KLWD CBY', 'VDA BO BCHN KTNA', 'ND MDSA', 'KBRV VTL']],
+  ['PIO–GDA · ANND–GDA · VS–PRTN–DB–CTD–TDRD · DB–EKNR · MYG–DB', [
     'PIO SMLA CPN BKRL DRL KRSA GDA', 'ANND SNA BAJ UMH DK SVL TBA TUWA VKG GDA',
-    'PRTN KEP TWV DB', 'DB VRJ CDD GDWR EKNR', 'DB VAN AMLP SAK CCP JJW BDE JBU SSKL PAVI TJH PQT CTD PLRD MTSI TDRD', 'BRC PRTN']]
+    'PRTN KEP TWV DB', 'DB VRJ CDD GDWR EKNR', 'DB VAN AMLP SAK CCP JJW BDE JBU SSKL PAVI TJH PQT CTD PLRD MTSI TDRD', 'VS PRTN', 'MYG DB']]
 ]
 export const MONITORING_GROUPS = boards.map(([description,lines],i)=>{
   const paths=lines.map(line=>line.split(' '))
-  return {id:'group-'+(i+1),name:'Board '+(i+1),description,paths,
-    stations:[...new Set(paths.flat())],unresolved:[[],[],['ANN'],['EKNR','TDRD', 'BRC PRTN']][i]}
+  return {id:'group-'+(i+1),name:['ST','BRC','GER','GDA'][i]+' Board',description,paths,
+    stations:[...new Set(paths.flat())],unresolved:[]}
 })
 
 // Only follow contiguous segments on a known alignment. Do not join
@@ -26,7 +26,7 @@ export const MONITORING_GROUPS = boards.map(([description,lines],i)=>{
 const [south,centre,north,east]=MONITORING_GROUPS.map(g=>g.paths)
 const alignments=[
   [south[0],centre[0],centre[1],north[0]], [south[0],centre[0],centre[2],east[0]],
-  [north[1]], [north[2]], [east[1]], [east[5],east[2],east[3]], [east[5],east[2],east[4]]
+  ...MONITORING_GROUPS.flatMap(g=>g.paths.map(path=>[path])), [east[5],east[2],east[3]], [east[5],east[2],east[4]]
 ]
 const routes=new Map()
 for(const chain of alignments){
@@ -41,6 +41,14 @@ for(const chain of alignments){
     routes.set(codes[j]+'/'+codes[i],{direction:'UP',groups:[...groups].reverse()})
   }
 }
+// Board ownership alone does not establish UP or DOWN.
+for(const pair of ['BJW/CYI','CYI/BJW','KBRV/VTL','VTL/KBRV']){
+  routes.get(pair).direction='UNASSIGNED'
+}
+// BRC–PRTN is a branch service with a board boundary at VS.
+// Preserve its timetable direction even though BRC–VS alone runs UP.
+routes.set('BRC/PRTN',{direction:'DOWN',groups:['group-2','group-4']})
+routes.set('PRTN/BRC',{direction:'UP',groups:['group-4','group-2']})
 // The public BH–PRTN polyline passes MYG and VS, bypassing BRC.
 // This labels the traversed boards, never the current handover point.
 routes.set('BH/PRTN',{direction:'DOWN',groups:['group-1','group-2','group-4']})

@@ -2,21 +2,25 @@
 
 Open **Supervisor view** above the station boards. Select Division or one board. UP and DOWN have independent scrolling lists. Use the direction selector for a single list. The train group selector applies to this view. Select a coloured train number to return to its details. The public timetable determines which trains appear. A delayed train outside its scheduled interval can be missing.
 
-| Board | Coverage |
-|---|---|
-| 1 | ST–MYG |
-| 2 | MYG–BRC and the routes from BRC towards PIO and BJW |
-| 3 | BJW–GER, ANND–CBY and VDA–BO–BCHN–KTNA. ANN remains unresolved. |
-| 4 | PIO–GDA, ANND–GDA, BRC–PRTN–DB–EKNR and DB–CTD–TDRD |
+| Board | Dashboard coverage | Scheduled legs touching board |
+|---|---|---:|
+| 1 · ST | ST–MYG, BH–DGFJ | 421 |
+| 2 · BRC | MYG–VS–BRC–BJW, BRC–PIO, BJW–CYI bypass | 578 |
+| 3 · GER | BJW–GER, VDA–KTNA, ANND–CBY, ND–MDSA, KBRV–VTL | 707 |
+| 4 · GDA | PIO–GDA, GDA–ANND, VS–PRTN–DB–CTD–TDRD, DB–EKNR, MYG–DB | 414 |
 
-The public snapshot does not include every terminal or passing station. Ordered paths follow timetable directions. A scheduled leg spanning multiple boards appears in each relevant list. For example, BRC–BH appears on Boards 1 and 2. The division counts that run once. The board list does not establish which controller currently has the train. All 1,627 scheduled legs now have board coverage. 485 cross board boundaries. The Division total counts each service once.
+These are dashboard groupings. Counts refer to the entire bundled public timetable, regardless of operating day. They overlap. The 82 station codes and 393 train numbers cover only part of the network. ST, GER, DGFJ, MDSA, KBRV, VTL, EKNR and TDRD have no timing points in this snapshot. The direct MYG–DB branch has no timed leg. A gap in coverage says nothing about actual traffic. AKV–RAJ and MYGL–MKRL are outside the active dashboard.
+
+BRC–VS belongs to BRC Board and VS–PRTN to GDA Board. When a train runs through without a separate VS event, the dashboard shows both boards in travel order. It does not estimate the handover time. The BJW–CYI bypass belongs to BRC Board. Direction stays unassigned for through ANND–CYI movements.
+
+The public snapshot does not include every terminal or passing station. Ordered paths follow timetable directions. A scheduled leg spanning multiple boards appears in each relevant list. For example, BRC–BH appears on Boards 1 and 2. The division counts that run once. The board list does not establish which controller currently has the train. All 1,627 scheduled legs now have board coverage. 491 cross board boundaries. The Division total counts each service once.
 
 ### Board and direction review · 19 December
 
 | Previously unassigned legs | Count | Boards in the stated direction |
 |---|---:|---|
 | VDA–BO–BCHN–KTNA and reverse | 6 | 3 |
-| BRC–PRTN and reverse | 6 | 4 |
+| BRC–PRTN and reverse via VS | 6 | 2 → 4 |
 | BH–PRTN and reverse via MYG and VS | 2 | 1 → 2 → 4 |
 | ANND–CYI and reverse via BJW | 39 | 3 → 2 |
 | ND–CYI and reverse via ANND and BJW | 4 | 3 → 2 |
@@ -44,4 +48,4 @@ The dashboard is for supervisory information only. It does not establish track o
 
 ## Verification
 
-48 Node tests passed. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response is part of the public build. Field acceptance and continuous monitoring remain outstanding.
+49 Node tests passed. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response is part of the public build. Field acceptance and continuous monitoring remain outstanding.
