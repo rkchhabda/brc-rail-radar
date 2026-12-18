@@ -1,7 +1,7 @@
 import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, durationMatch, performanceSummary, checkedDistances, performanceFor, averageKmh } from './sim.js?v=super1'
 import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=super1'
 import { LiveDataManager } from './live-manager.js?v=super1'
-import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, classes, trainClass } from './network-config.js?v=boards2'
+import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, classes, trainClass } from './network-config.js?v=boards3'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -1042,7 +1042,7 @@ function drawBoard() {
 }
 
 
-const groupLabel=id=>id==='other'?'No board':id?'Board '+id.slice(-1):'Division'
+const groupLabel=id=>id==='other'?'No board':id?MONITORING_GROUPS.find(g=>g.id===id)?.name || 'No board':'Division'
 const groupIds=['',...MONITORING_GROUPS.map(g=>g.id),'other']
 const groupsOf=leg=>routeInfo(leg).groups
 const groupText=ids=>ids.map(groupLabel).join(' → ')||'Unassigned'
@@ -1234,7 +1234,7 @@ function renderSupervisor(){
     const [color,label]=classes[cls]
     const body=`<tr><td><button data-sel="${esc(key)}" style="background:${color}" title="${esc(label)}">${esc(n)}</button>
       <small>${esc(data.trains[n]?.name||label)}</small></td>
-      <td>${esc(l[1])} → ${esc(l[2])}<small>${hms(l[3]).slice(0,5)}–${hms(l[4]).slice(0,5)} · ${groups.length?'B'+groups.map(g=>g.slice(-1)).join(' → B'): 'Unassigned'}</small></td>
+      <td>${esc(l[1])} → ${esc(l[2])}<small>${hms(l[3]).slice(0,5)}–${hms(l[4]).slice(0,5)} · ${groupText(groups)}</small></td>
       <td>${event?esc(event.code)+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr'):esc(reason)}
       ${report?'<small>Updated '+format(report.stamp)+'</small>':''}</td>
       <td>${format(scheduled)}</td><td>${format(event?.at)}</td><td>${signed}</td>
