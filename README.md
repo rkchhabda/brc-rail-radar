@@ -109,22 +109,21 @@ Set the environment variable `BRC_DATA_DIR` to use a different folder.
 |---|---|
 | **Geographical / Schematic** | Choose a map, or a control-office line diagram: Surat–Vadodara, Vadodara–Ahmedabad, Vadodara–Godhra. |
 | **Section filter** | Show one corridor only. |
-| **Show fallback trains** | When unticked, only trains timed from the WTT are shown. TrainRadar fallback trains have a dashed outline. |
+| **Show fallback trains** | When unticked, only trains timed from the Time TAble are shown. TrainRadar fallback trains have a dashed outline. |
 | **Station search, train search** | Click a result, or click any station or train on the map. |
 | **Train panel** | Name, category, scheduled times along the route, source of each timing, and the route highlighted. |
-| **Station panel** | Upcoming arrivals, departures and passing trains, plus WTT reference notes. |
+| **Station panel** | Upcoming arrivals, departures and passing trains, plus Time Table reference notes. |
 | **Pause, Live, Replay, 1×, 5×, 10×, 30×** | Playback. **Live** returns to the current IST time. |
 | **Full screen** | Full-screen button, or F11. |
 
 **Check live report**, in the train panel, makes one request to the third-party Loko service (Where Is My Train data) for that train only, and only when you click.
-- The answer is shown as *reported (unofficial)* next to the WTT times, with a yellow diamond on the map.
+- The answer is shown as *reported (unofficial)* next to the Time Table times, with a yellow diamond on the map.
 - Nothing updates automatically, and the scheduled markers never move because of it.
 - Loko's terms forbid automatic or repeated polling, so the app doesn't poll.
 - Without a click, the program makes no outside connection.
 
 ### Security and data handling
 
-- The standard exe **contains timetable data derived from WTT No. 99**, a railway working document. Copy it only to authorised railway PCs. Do not upload it to cloud drives, chat groups or public sites. If you need a copy with no data inside, build with `-NoData` (section 4) and load the data file separately.
 - The built-in server listens only on `127.0.0.1` (this PC). Other computers cannot connect to it.
 - No ICMS or other railway system is connected.
 
@@ -134,7 +133,6 @@ Set the environment variable `BRC_DATA_DIR` to use a different folder.
 
 | Source | Used for | Marked in app as |
 |---|---|---|
-| WTT No. 99, Vadodara Division (two PDFs) | Times, running days, halts and passing, train categories, loads, reference notes | **WTT (provisional)** |
 | TrainRadar (open data, commit `738838a5`) | Track geometry, station positions, and timings only for trains with no WTT timing | **TrainRadar fallback** (dashed) |
 | Loko live reports | One-off unofficial check on click | **reported (unofficial)** |
 
@@ -142,7 +140,6 @@ Known gaps are listed in `DATA_GAPS.md`:
 - 49 pages use a layout that is not read yet;
 - 88 columns have no running days;
 - some stations are unmatched;
-- the WTT No. 98 engineering-allowance question is still open.
 
 Allowances are stored but never used to move trains. Counts and test results are in `MILESTONE_1B_REPORT.md` and `MILESTONE_1C_REPORT.md`.
 
