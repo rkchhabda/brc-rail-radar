@@ -225,7 +225,8 @@ function highlight() {
 // ---------------------------------------------------------------- animation
 function marker(n, leg) {
   const g = el('g', { 'data-number': n }, $('traffic'))
-  el('line', { x1: 0, y1: 0, x2: 0, y2: 0 }, g)
+  g.leader = el('line', {'pointer-events':'none'}, $('traffic'))
+  $('traffic').prepend(g.leader)
   el('path', { class: 'arrow', d: 'M-5,-4.5 L7,0 L-5,4.5 Z' }, g)
   const lab = el('g', { class: 'lab' }, g)
   const cat = data.trains[n]?.category
@@ -278,15 +279,23 @@ function frame(force) {
     }
     items.push({ n, r, x, y, angle: p.angle })
   }
+  // Prefer free space beside a station or train over covering its marker.
+  const obstacles=items.map(({x,y})=>({x,y,r:10}))
+  for(const c of pins.keys()){
+    if(!MAJOR.has(c)) continue
+    const [x,y]=toScreen(stationXY(c))
+    obstacles.push({x:x+22,y:y-9,r:33})
+  }
+  for(const lane of lanes) lane.near=obstacles.filter(p=>Math.abs(p.y-lane.y)<12*LABEL+12)
   items.sort((a, b) => a.y - b.y || a.x - b.x)
   for (const it of items) {
     let g = markers.get(it.n) || marker(it.n, it.r.leg)
     g.setAttribute('transform', `translate(${it.x.toFixed(1)} ${it.y.toFixed(1)})`)
-    const arrow = g.children[1]
+    const arrow = g.children[0]
     arrow.setAttribute('transform', `rotate(${(it.angle * 180 / Math.PI).toFixed(1)})`)
     arrow.style.display = it.r.halted ? 'none' : ''
-    const rect = g.children[2].children[0]
-    const labelText = g.children[2].children[1]
+    const rect = g.children[1].children[0]
+    const labelText = g.children[1].children[1]
     const labelMode = $('label-mode')?.value || 'delay'
     const report = currentReport(it.n)
     const status = reportStatus(it.n)
@@ -316,13 +325,20 @@ function frame(force) {
         if(cost>=best) continue
         for(const gap of lane.gaps){
           if(gap[1]-gap[0]<w) continue
-          const x=Math.min(gap[1]-w/2,Math.max(gap[0]+w/2,it.x))
-          const score=cost+(x-it.x)**2
-          if(score<best){
-            best=score
-            choice={lane,gap,x}
-            ox=x-it.x
-            oy=delta
+          const clamp=x=>Math.min(gap[1]-w/2,Math.max(gap[0]+w/2,x))
+          const options=[clamp(it.x)]
+          for(const p of lane.near){
+            if(Math.abs(options[0]-p.x)<w/2+p.r+1) options.push(clamp(p.x-p.r-w/2-2),clamp(p.x+p.r+w/2+2))
+          }
+          for(const x of options){
+            let score=cost+(x-it.x)**2
+            for(const p of lane.near) if(Math.abs(x-p.x)<w/2+p.r) score+=18000
+            if(score<best){
+              best=score
+              choice={lane,gap,x}
+              ox=x-it.x
+              oy=delta
+            }
           }
         }
       }
@@ -333,9 +349,10 @@ function frame(force) {
         ...[[gap[0],x-w/2-5],[x+w/2+5,gap[1]]].filter(([l,r])=>r-l>=60*LABEL))
     }
     const edge=Math.min(1,w/2/Math.abs(ox),12*LABEL/Math.abs(oy))
-    g.children[0].setAttribute('x2',ox*(1-edge))
-    g.children[0].setAttribute('y2',oy*(1-edge))
-    g.children[2].setAttribute('transform',`translate(${ox} ${oy}) scale(${LABEL})`)
+    g.leader.setAttribute('transform',g.getAttribute('transform'))
+    g.leader.setAttribute('x2',ox*(1-edge))
+    g.leader.setAttribute('y2',oy*(1-edge))
+    g.children[1].setAttribute('transform',`translate(${ox} ${oy}) scale(${LABEL})`)
     const tip = g.querySelector('title')
     const description = title + (extra ? extra + ' km/h' : '')
     if (tip.textContent !== description) tip.textContent = description
@@ -352,7 +369,7 @@ function frame(force) {
     g.setAttribute('class', [it.r.leg[7] ? 'fb' : 'wtt', it.r.halted ? 'halt' : '', it.n === selTrain ? 'sel' : ''].join(' '))
     if (it.n === selTrain) $('traffic').append(g)
   }
-  for (const [n, g] of markers) if (!runs.has(n) || movement === 'reported') { g.remove(); markers.delete(n) }
+  for (const [n, g] of markers) if (!runs.has(n) || movement === 'reported') { g.leader.remove(); g.remove(); markers.delete(n) }
   const wtt = [...runs.values()].filter(r => r.leg[7] === 0).length
   if ($('count')) $('count').textContent = `${runs.size} active scheduled trains`
   if ($('countsplit')) $('countsplit').textContent = `${wtt} public timetable · ${runs.size - wtt} public fallback`

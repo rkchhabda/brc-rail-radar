@@ -29,10 +29,11 @@ jobs:
             python -c "from playwright.sync_api import sync_playwright; w=sync_playwright().start(); b=w.chromium.launch(channel='msedge'); p=b.new_page(); p.goto('http://127.0.0.1:8765/'); p.wait_for_selector('#pins g'); p.click('#open-supervisor'); p.wait_for_selector('#su-tabs button'); b.close(); w.stop()"
             if ($LASTEXITCODE) { throw 'UI smoke test failed' }
           } finally { Stop-Process -Id $exe.Id -ErrorAction SilentlyContinue }
+      - run: Copy-Item ../public-release ./bundle -Recurse
       - uses: actions/upload-artifact@v4
         with:
           name: BRC-Rail-Radar-public-Windows
           path: |
-            ../public-release/BRCRailRadar.exe
-            ../public-release/SHA256.txt
+            bundle/BRCRailRadar.exe
+            bundle/SHA256.txt
           if-no-files-found: error
