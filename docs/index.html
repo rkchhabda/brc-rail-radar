@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BRC Rail Radar · Public Train Movement Dashboard</title>
-<link rel="stylesheet" href="./app.css?v=20261218-audit1">
+<link rel="stylesheet" href="./app.css?v=20261218-avg1">
 </head>
 <body>
 <div id="banner" role="status"><span>PUBLIC TIME TABLE</span><b>LIVE REPORTS WHERE AVAILABLE</b><small>Unofficial information · Not for train control</small></div>
@@ -48,6 +48,13 @@
     </label>
     <label>Train label mode
       <select id="label-mode"><option value="compact">Compact</option><option value="delay" selected>Number &amp; delay</option><option value="timing">Detailed timing</option></select>
+    </label>
+    <label>Speed on map (km/h)
+      <select id="speed-label">
+        <option value="">Off</option>
+        <option value="reported">Last reported section AVG</option>
+        <option value="scheduled">Scheduled section AVG</option>
+      </select>
     </label>
     <label>Live report settings
       <button id="refresh-live" type="button">Refresh visible reports</button>
@@ -97,6 +104,6 @@
   <span id="health"></span>
   <button id="full">Full screen</button>
 </footer>
-<script type="module" src="./app.js?v=20261218-audit1"></script>
+<script type="module" src="./app.js?v=20261218-avg1"></script>
 </body>
 </html>

@@ -51,6 +51,8 @@ Start with the existing public dashboard. Phase 1D review continues in parallel.
 
 ### 1E.2 — Speed display and timing comparison
 
+**Implemented 18 December 2026** — [Results and limitations](PHASE_1E2.md). Public map and train panel tested with synthetic observations. Instantaneous speed and model estimates remain disabled. Next is the BRC and BH station board pilot in 1E.3.
+
 | Display | Evidence and calculation | When unavailable |
 |---|---|---|
 | Current speed | A documented instantaneous measurement with known units, matching run, source and fresh observation time. Convert to km/h. Use GPS only when the provider confirms GPS provenance. | Show an em dash and reason. Never substitute maximum speed, delay, a halt flag or animation speed. |

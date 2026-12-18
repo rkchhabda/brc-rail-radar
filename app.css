@@ -149,3 +149,12 @@ body.wall #right-panel{width:270px}
   footer{gap:.25rem;padding:.3rem}
   .zoom{bottom:1rem}
 }
+
+#selected-timing:has(.performance){max-height:clamp(175px,32vh,340px)}
+#timing-content h3{margin:.25rem 0;font-size:.81rem}
+.performance{background:#122d3e;padding:.48rem;border-radius:5px;font-size:.74rem;line-height:1.55;margin-bottom:.45rem}
+.performance small{font-size:.68rem;color:#c3d6e3}
+.avg-pair{display:flex;gap:.45rem;margin:.25rem 0}
+.avg-pair span{flex:1;background:#0a1c29;padding:.3rem .44rem;border-radius:4px;color:#bfd6e2}
+.avg-pair b{display:block;color:#a6e8ff;font-size:.94rem}
+.avg-pair span:last-child b{color:#8cebd3}

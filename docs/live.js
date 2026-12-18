@@ -79,7 +79,7 @@ export function readLive(raw, number, istDay, now = Date.now()) {
   }
   const ageMin = Math.max(0, (now - stamp) / 60_000)
   return {
-    number, date, stamp, ageMin, old: ageMin > OLD_MIN, cancelled, eta: o.eta === true,
+    number, date, stamp, ageMin, diverted: o.diverted === true || o.is_diverted === true || o.status === 'DIVERTED', old: ageMin > OLD_MIN, cancelled, eta: o.eta === true,
     current: cur || rows.find(r => r.current)?.code || null, next: o.pitstop_next_to_curstn?.station_code || null,
     source: o.source_station || null, destination: o.destination_station || null, latest, rows
   }

@@ -79,3 +79,93 @@ export function stationBoard(legs, code, day, tod, span = 7200) {
   const seen = new Set()
   return out.filter(e => { const k = e.number + e.type + e.abs; if (seen.has(k)) return false; seen.add(k); return true })
 }
+
+// Phase 1E.2. Rounded km from public timetable columns, used only to
+// cross-check mapped line lengths. Each row has a separate zero. See PHASE_1E2.md.
+const references = [
+  {URN:4,KSE:7,GTX:11,SYN:14,KIM:24,KSB:31,PAO:40,AKV:50,BH:59,CVJ:65,NIU:71,VRE:78,PLJ:85,LKD:92,MYG:100,ITA:112,VRM:115,MPR:121,VS:127,BRC:130},
+  {BRC:0,BJW:7,RNO:13,NDR:15,VDA:20,ADD:25,VXD:29,ANND:35,UTD:49,ND:54,GTE:63,MHD:72,NEP:76,KANJ:79,GER:87},
+  {BRC:0,CYI:8,SMLA:27,CPN:38,DRL:50,KRSA:63,GDA:74},
+  {ANND:0,VLYN:6,KRYR:8,AGAS:13,BHAL:16,PTD:22,PNDR:28,NTN:32,TRP:36,YVP:40,SAY:44,KLWD:48,CBY:53},
+  {ANND:0,SNA:6,BAJ:11,UMH:22,DK:30,SVL:52,TBA:55,TUWA:64,VKG:72,GDA:79},
+  {MTSI:50,PLRD:63,CTD:73,PQT:80,TJH:87,PAVI:94,SSKL:98,JBU:104,BDE:109,JJW:117,CCP:123,SAK:129,AMLP:134,VAN:137,DB:144,PRTN:172}
+]
+function arc([x,y],[u,v]) {
+  const rad = Math.PI / 180
+  const h = Math.sin((v-y)*rad/2)**2 + Math.cos(y*rad)*Math.cos(v*rad)*Math.sin((u-x)*rad/2)**2
+  return 12742 * Math.asin(Math.sqrt(h))
+}
+export function checkedDistances({paths, stations}) {
+  const lengths = new Map()
+  for (const [k,p] of Object.entries(paths)) {
+    const [a,b] = k.split('-')
+    const ref = references.filter(t => Object.hasOwn(t,a) && Object.hasOwn(t,b))
+    if (ref.length !== 1 || !stations[a] || !stations[b] || !Array.isArray(p) || p.length < 3) continue
+    if (!p.every(pt => Array.isArray(pt) && Number.isFinite(pt[0]) && Number.isFinite(pt[1]))) continue
+    if (arc(p[0],stations[a]) > 0.3 || arc(p.at(-1),stations[b]) > 0.3) continue
+    const km = p.slice(1).reduce((sum,pt,i) => sum + arc(p[i],pt),0)
+    const expected = Math.abs(ref[0][a]-ref[0][b])
+    if (km > 0 && Math.abs(km - expected) <= Math.min(1.1, expected * 0.15)) lengths.set(k,km)
+  }
+  return lengths
+}
+
+export function averageKmh(km, seconds) {
+  if (!(Number.isFinite(km) && km > 0 && Number.isFinite(seconds) && seconds > 0)) return null
+  const value = km * 3600 / seconds
+  return value <= 180 ? value : null
+}
+
+// Durations in seconds, observation timestamps in Unix milliseconds.
+export function performanceFor(legs, lengths, report, originDay) {
+  const segments = [], halts = []
+  const usable = report && !report.old && !report.cancelled &&
+    report.date === new Date(originDay * DAY * 1000).toISOString().slice(0,10)
+  const rows = usable ? report.rows : []
+  const index = new Map()
+  rows.forEach((r,i) => index.set(r.code, index.has(r.code) ? -1 : i))
+  const unique = c => index.has(c) && index.get(c) >= 0
+  const dayStart = (originDay * DAY - IST_OFFSET) * 1000
+  const seen = new Set()
+  for (const l of legs) {
+    const [number,a,b,start,end,dwell,mask,,key] = l
+    if (!(mask & (1 << weekday(originDay))) || end <= start) continue
+    const scheduled = end - start
+    const km = lengths.get(key)
+    const segment = {a,b,key,start,end,scheduled,km,scheduledAvg:averageKmh(km,scheduled)}
+    segments.push(segment)
+    if (!usable || report.number !== number || report.diverted) continue
+    // Match whole dated scheduled events. A different timetable cannot silently
+    // supply a reported interval or an excess halt for this service.
+    const matches = (time,sec) => Number.isFinite(time) && Math.abs(time - dayStart - 1000*sec) < 60000
+    const left = unique(a) && rows[index.get(a)]
+    const right = unique(b) && rows[index.get(b)]
+    if (right && dwell > 0 && !seen.has(b) && l[12] !== 'pass' && right.stops &&
+        right.arrObserved && right.depObserved && right.dep >= right.arr &&
+        matches(right.schArr,end) && matches(right.schDep,end+dwell)) {
+      const actual = (right.dep-right.arr)/1000
+      halts.push({code:b,scheduled:dwell,actual,excess:Math.max(0,actual-dwell),at:right.dep})
+      seen.add(b)
+    }
+    if (!left || !right || index.get(a) >= index.get(b)) continue
+    // Only pass points may be skipped. Never bridge a missing stop.
+    if (rows.slice(index.get(a)+1,index.get(b)).some(r => r.stops !== false || !r.code)) continue
+    const dep = left.depObserved ? left.dep : !left.stops && left.arrObserved ? left.arr : null
+    const arr = right.arrObserved ? right.arr : !right.stops && right.depObserved ? right.dep : null
+    if (!Number.isFinite(dep) || !Number.isFinite(arr) || arr <= dep ||
+        !matches(left.schDep ?? (!left.stops ? left.schArr : null),start) ||
+        !matches(right.schArr ?? (!right.stops ? right.schDep : null),end)) continue
+    const actual = (arr-dep)/1000
+    segment.actual = actual
+    segment.dep = dep
+    segment.at = arr
+    segment.avg = averageKmh(km,actual)
+    segment.gain = scheduled - actual
+    segment.entryDelay = (dep-dayStart)/1000-start
+    segment.exitDelay = (arr-dayStart)/1000-end
+    segment.recovery = Math.max(0,segment.entryDelay)-Math.max(0,segment.exitDelay)
+  }
+  segments.sort((a,b) => a.start-b.start)
+  const latest = segments.filter(s=>s.at).sort((a,b)=>b.at-a.at)[0]
+  return {segments,latest,halt:halts.sort((a,b)=>b.at-a.at)[0]}
+}

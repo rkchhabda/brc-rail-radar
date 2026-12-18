@@ -1,6 +1,6 @@
-import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState } from './sim.js'
-import { reportKey, PROVIDER, isoDate, classifyDelay } from './live.js?v=1e1'
-import { LiveDataManager } from './live-manager.js?v=1e1'
+import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, checkedDistances, performanceFor, averageKmh } from './sim.js?v=1e2'
+import { reportKey, PROVIDER, isoDate, classifyDelay } from './live.js?v=1e2'
+import { LiveDataManager } from './live-manager.js?v=1e2'
 import { MAIN_SECTIONS, MONITORING_GROUPS } from './network-config.js'
 
 const $ = id => document.getElementById(id)
@@ -174,6 +174,7 @@ function filterLegs() {
 }
 
 function drawStatic() {
+  performanceCache.clear()
   buildGeometry(); filterLegs()
   for (const id of ['land', 'rails', 'tracks', 'highlight', 'pins', 'traffic']) $(id).replaceChildren()
   markers.clear(); pins.clear()
@@ -272,6 +273,7 @@ function frame(force) {
     const status = reportStatus(n)
     if (status === 'cancelled' || (filter && filter !== status)) runs.delete(n)
   }
+  const speedMode = $('speed-label').value
   const placed = []
   const items = []
   for (const [n, r] of runs) {
@@ -308,7 +310,7 @@ function frame(force) {
     let oy = -24 * LABEL
     for (let tries = 0; tries < 6; tries++) {
       const by = it.y + oy
-      if (!placed.some(b => Math.abs(b.x - it.x) < 62 * LABEL && Math.abs(b.y - by) < 25 * LABEL)) break
+      if (!placed.some(b => Math.abs(b.x - it.x) < (speedMode ? 194 : 86) * LABEL && Math.abs(b.y - by) < 25 * LABEL)) break
       oy = (tries % 2 ? -24 - 26 * ((tries + 1) / 2 | 0) : 24 + 26 * (tries / 2 | 0)) * LABEL
     }
     placed.push({ x: it.x, y: it.y + oy })
@@ -329,8 +331,9 @@ function frame(force) {
     const row = event && report.rows.find(r => r.code === event.code && (r.arr === event.at || r.dep === event.at))
     const planned = event?.event === 'departed' ? row?.schDep : row?.schArr
     const timing = event ? (event.code + ' TT ' + (planned ? fmtTime(planned).slice(0,5) : '—') + ' ACT ' + fmtTime(event.at).slice(0,5)) : 'No report'
+    const extra = speedLabel(it.n,it.r,speedMode)
     const title = it.n + ' · ' + timing + ' · ' + delayText
-    const label = labelMode === 'compact' ? it.n : labelMode === 'timing' ? title : it.n + ' ' + delayText
+    const label = (labelMode === 'compact' ? it.n : labelMode === 'timing' ? title : it.n + ' ' + delayText) + extra
     if (labelText.textContent !== label) {
       labelText.textContent = label
       const width = Math.max(60, labelText.getComputedTextLength() + 14)
@@ -338,7 +341,8 @@ function frame(force) {
       rect.setAttribute('x', -width / 2)
     }
     const tip = g.querySelector('title')
-    if (tip.textContent !== title) tip.textContent = title
+    const description = title + (extra ? extra + ' km/h' : '')
+    if (tip.textContent !== description) tip.textContent = description
     const colourMode = $('colour-mode')?.value || 'category'
     if (colourMode === 'punctuality') {
       const status = reportStatus(it.n)
@@ -403,13 +407,68 @@ function trainTimeline(n) {
   return rows
 }
 
+let distances = new Map()
+const performanceCache = new Map()
+const speedText = value => value == null ? '—' : Math.round(value) + ' km/h'
+function duration(seconds) {
+  const s = Math.round(Math.abs(seconds))
+  return Math.floor(s/60) + 'm' + (s%60 ? ' ' + s%60 + 's' : '')
+}
+function sectionMetrics(n) {
+  const run = runs.get(n)
+  const report = currentReport(n)
+  const day = run?.originDay ?? suggestedRunDay(n).day
+  const cached = performanceCache.get(n)
+  if (cached && cached.day === day && cached.report === report && cached.old === report?.old &&
+      cached.variant === run?.leg[13]) return cached.value
+  const candidates = visible.filter(l => l[0] === n && (!run || l[13] === run.leg[13]))
+  const value = performanceFor(candidates, distances, report, day)
+  performanceCache.set(n,{day,report,old:report?.old,variant:run?.leg[13],value})
+  return value
+}
+function speedLabel(n, run, mode) {
+  if (!mode) return ''
+  if (mode === 'scheduled') {
+    const l = run.leg
+    const v = averageKmh(distances.get(l[8]),l[4]-l[3])
+    return ' · TT AVG ' + (v == null ? '—' : Math.round(v))
+  }
+  const last = sectionMetrics(n).latest
+  return ' · AVG ' + (last?.avg == null || Date.now()-last.at > 1800000 ? '—' : Math.round(last.avg))
+}
+function performancePanel(n) {
+  const report = currentReport(n)
+  const {segments,latest,halt} = sectionMetrics(n)
+  const run = runs.get(n)
+  const target = segments.find(s => s.key === run?.leg[8] && s.start === run.leg[3])
+  const s = latest || target || segments[0]
+  const reason = !live ? 'Replay · timetable only' : report?.old ? 'Stale report' :
+    report?.cancelled ? 'Cancelled' : report?.diverted ? 'Diverted' :
+    !report ? 'Check a live report for observed averages.' : 'No complete matching interval.'
+  const age = at => Math.max(0,Math.floor((Date.now()-at)/60000)) + ' min ago'
+  const route = s ? esc(s.a) + ' → ' + esc(s.b) : 'No interval'
+  const trend = (v,positive,negative) => v === 0 ? 'Unchanged' : duration(v) + ' ' + (v > 0 ? positive : negative)
+  return `<div class="performance">
+    <strong>${latest ? 'Last matched' : 'Scheduled'} · ${route}</strong>
+    <div class="avg-pair"><span>TT AVG <b>${speedText(s?.scheduledAvg)}</b></span><span>Reported AVG <b>${speedText(latest?.avg)}</b></span></div>
+    <small>${s?.km ? s.km.toFixed(1)+' km · mapped rail path' : 'Distance unverified'} · Current speed — no measured reading</small>
+    ${latest ? `<div>Loko · ${istClock(s.dep)} → ${istClock(s.at)} IST · ${age(s.at)}</div>
+      <div>TT ${duration(s.scheduled)} · Actual ${duration(s.actual)}</div>
+      <div>Running time · ${trend(s.gain,'gained','lost')}</div>
+      <div>Delay · ${trend(s.recovery,'recovered','added')}</div>` : `<div>${reason}</div>`}
+    ${halt ? `<div>${esc(halt.code)} halt · TT ${duration(halt.scheduled)} · Actual ${duration(halt.actual)} · Excess ${duration(halt.excess)}</div>` : ''}
+    ${s && !s.km ? '<small>No matching distance check.</small>' : s && (s.scheduledAvg == null || (latest && s.avg == null)) ? '<small>Speed outside validation range.</small>' : ''}
+  </div>`
+}
+
 function trainTimingComparison(n) {
   const scheduled = trainTimeline(n)
   const report = currentReport(n)
   if (live && selectedDays.has(n) && selectedDays.get(n) !== suggestedRunDay(n).day)
     return '<p>Different run date selected. See the dated report in the sidebar.</p>'
   const reportRows = report?.rows || []
-  const observed = new Map(reportRows.map(r => [r.code, r]))
+  const observed = new Map()
+  for (const r of reportRows) observed.set(r.code, observed.has(r.code) ? null : r)
   const formatScheduled = ms => ms == null ? '—' : hms(ms).slice(0, 5)
   const formatActual = r => r == null ? '—' : fmtTime(r).slice(0, 5)
   const diff = (actual, scheduledMs) => {
@@ -418,7 +477,7 @@ function trainTimingComparison(n) {
     return minute === 0 ? 'RT' : (minute > 0 ? '+' + minute : String(minute)) + 'm'
   }
   const rows = scheduled.filter((r, i, all) => i === 0 || all[i - 1].code !== r.code).map(r => {
-    const actual = observed.get(r.code)
+    const actual = scheduled.filter(v => v.code === r.code).length === 1 ? observed.get(r.code) : null
     const arrActual = actual?.arrObserved ? actual.arr : undefined
     const depActual = actual?.depObserved ? actual.dep : undefined
     const stale = report?.old ? ' stale' : ''
@@ -547,7 +606,10 @@ function renderInfo() {
       ${liveSection(n, rows)}
       <p class="hint">Map positions are scheduled only. Unmatched timetable timing rows are omitted; legs are drawn only over mapped, connected track.</p>`
     if (box._content !== content) { box.innerHTML = content; box._content = content }
-    if ($('timing-content')) $('timing-content').innerHTML = `<h3>${esc(n)} · ${esc(t.name || '')}</h3>${trainTimingComparison(n)}`
+    const timing = $('timing-content')
+    const otherDate = live && selectedDays.has(n) && selectedDays.get(n) !== suggestedRunDay(n).day
+    const html = `<h3>${esc(n)} · ${esc(t.name || '')}</h3>${otherDate ? '' : performancePanel(n)}${trainTimingComparison(n)}`
+    if (timing._html !== html || !timing.querySelector('h3')) { timing.innerHTML = html; timing._html = html }
   } else if (selStation) {
     const c = selStation, s = data.stations[c]
     const { day, tod } = istParts(simNow())
@@ -567,6 +629,7 @@ function pickTrain(n) {
   if (selTrain !== n) selectionRevision++
   infoHold = false
   $('refresh-live').textContent = 'Check active train report'
+  $('selected-timing').scrollTop = 0
   selTrain = n; selStation = ''; $('trainq').value = n; $('stationq').value = ''
   highlight(); frame(true)
   if (!WALL && document.body.classList.contains('sidebar-collapsed')) toggleSidebar(false)
@@ -629,6 +692,13 @@ function bindControls() {
   svg.addEventListener('pointermove', e => { if (!drag) return; dx += e.clientX - drag[0]; dy += e.clientY - drag[1]; drag = [e.clientX, e.clientY]; place() })
   const end = () => { drag = null; svg.classList.remove('drag') }
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end)
+  const speedLabels = $('speed-label')
+  const saved = localStorage.getItem('brc-speed-label')
+  if (['scheduled','reported'].includes(saved)) speedLabels.value = saved
+  speedLabels.onchange = () => {
+    localStorage.setItem('brc-speed-label',speedLabels.value)
+    frame(true)
+  }
   const movement = $('movement-mode')
   const changeMode = () => {
     if (movement.value === 'historical') {
@@ -861,6 +931,7 @@ async function init() {
   if (!res.ok) throw Error('snapshot')
   data = await res.json()
   data.trains ||= {}; data.facilities ||= {}; data.basemap ||= { rails: [], land: [] }; data.paths ||= {}
+  distances = checkedDistances(data)
   legs = (data.legs || []).filter(l => Array.isArray(l) && l.length >= 13)
   $('section').replaceChildren()
   $('section').add(new Option('All Sections', ''))
