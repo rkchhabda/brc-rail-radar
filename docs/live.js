@@ -73,3 +73,13 @@ export function readLive(raw, number, istDay, now = Date.now()) {
 }
 
 export function _resetForTests() { cache.clear(); last = 0 }
+
+export function classifyDelay(report) {
+  if (!report || report.cancelled) return 'cancelled'
+  const delay = report.latest?.delay
+  if (!Number.isFinite(delay)) return 'no-report'
+  if (delay <= 0) return 'right'
+  if (delay <= 10) return 'late-10'
+  if (delay <= 30) return 'late-30'
+  return 'late-31'
+}

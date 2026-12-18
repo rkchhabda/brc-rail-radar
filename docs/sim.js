@@ -43,6 +43,10 @@ export function measure(pts) {
 // Point and heading at fraction f of travel from `a` to `b`. Stored paths run in sorted-key order.
 export function along(m, f, reversed) {
   if (reversed) f = 1 - f
+  if (!m || !Array.isArray(m.pts) || !m.pts.length || !Number.isFinite(m.len) || m.len <= 0) {
+    const p = m?.pts?.[0] || [0, 0]
+    return { x: p[0], y: p[1], angle: 0 }
+  }
   const target = Math.max(0, Math.min(1, f)) * m.len
   let lo = 0, hi = m.cum.length - 1
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (m.cum[mid] <= target) lo = mid; else hi = mid }

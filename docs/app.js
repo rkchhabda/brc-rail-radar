@@ -1,5 +1,7 @@
 import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState } from './sim.js'
-import { requestLive, readLive, isoDate } from './live.js'
+import { requestLive, readLive, isoDate, classifyDelay } from './live.js'
+import { LiveDataManager } from './live-manager.js'
+import { MAIN_SECTIONS, MONITORING_GROUPS } from './network-config.js'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -17,9 +19,7 @@ const COLORS = {
 const colorOf = c => COLORS[c] || '#9fb4c4'
 const VIEW = new URLSearchParams(location.search)
 const WALL = VIEW.get('view') === 'wall', SAVER = VIEW.has('saver')
-// Static site (GitHub Pages): no backend, data from snapshot.json next to the page.
 const STATIC = document.documentElement.dataset.site === 'static'
-let OPEN = false // set from the snapshot: public open-data timetable only, no WTT
 const LABEL = WALL ? 1.3 : 1 // larger train numbers on wall / screen-saver displays
 const FIT = WALL ? 0.72 : 0.8 // share of the screen used by the network when fitted
 if (WALL) document.body.classList.add('wall')
@@ -32,8 +32,20 @@ let selTrain = '', selStation = '', lastFrame = 0, lastInfo = 0, runs = new Map(
 const markers = new Map(), pins = new Map()
 const liveReports = new Map() // train -> { day, auto, status, report, error, cached }
 let infoHold = false
+const liveManager = new LiveDataManager()
 const simNow = () => live ? Date.now() : base + (paused ? 0 : (performance.now() - epoch) * rate)
 const setSim = ms => { base = ms; epoch = performance.now(); live = false }
+
+function directionOfLeg(leg) {
+  const a = data.stations[leg[1]], b = data.stations[leg[2]]
+  if (!a || !b) return 'UNASSIGNED'
+  const dx = b[0] - a[0], dy = b[1] - a[1]
+  // Vadodara Division convention cannot be inferred for every branch.  Main-line
+  // UP/DOWN is based on known western/northern terminals and is labelled heuristically.
+  if (['ST', 'BH', 'AKV', 'MYG', 'BRC'].includes(leg[1]) && ['ADI', 'ANND', 'GDA', 'ND', 'BRC'].includes(leg[2])) return 'DOWN'
+  if (dx < -0.01 || dy > 0.01) return 'UP'
+  return 'DOWN'
+}
 
 // ---------------------------------------------------------------- geometry
 function geoProjection() {
@@ -44,19 +56,55 @@ function geoProjection() {
   return ([lon, lat]) => [(lon - lon0) * k, -(lat - lat0) * 100]
 }
 
-// Schematic: three straight spines through Vadodara, positions by projection onto each spine.
-const SPINES = {
-  'Surat – Bharuch – Vadodara': { from: 'ST', to: 'BRC', p0: [-460, 0], p1: [0, 0] },
-  'Vadodara – Anand – Ahmedabad': { from: 'BRC', to: 'ADI', p0: [0, 0], p1: [420, 0] },
-  'Vadodara – Godhra': { from: 'BRC', to: 'GDA', p0: [0, 0], p1: [260, 220] }
-}
-function schematicPosition(code) {
-  const s = data.stations[code], spine = SPINES[s[4]]
-  if (!spine || !data.stations[spine.from] || !data.stations[spine.to]) return null
-  const g = geoProjection(), a = g(data.stations[spine.from]), b = g(data.stations[spine.to]), p = g(s)
-  const vx = b[0] - a[0], vy = b[1] - a[1]
-  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / (vx * vx + vy * vy)))
-  return [spine.p0[0] + (spine.p1[0] - spine.p0[0]) * t, spine.p0[1] + (spine.p1[1] - spine.p0[1]) * t]
+function schematicLayout() {
+  const geo = geoProjection()
+  const codes = Object.keys(data.stations)
+  const pos = Object.fromEntries(codes.map(c => [c, geo(data.stations[c])]))
+  const adj = new Map(codes.map(c => [c, new Set()]))
+  for (const leg of legs) {
+    const a = leg[1], b = leg[2]
+    if (adj.has(a) && adj.has(b)) { adj.get(a).add(b); adj.get(b).add(a) }
+  }
+  for (const key of Object.keys(data.paths)) {
+    const [a, b] = key.split('-')
+    if (adj.has(a) && adj.has(b)) { adj.get(a).add(b); adj.get(b).add(a) }
+  }
+  const edges = []
+  const seen = new Set()
+  for (const [a, bs] of adj) for (const b of bs) {
+    const k = [a, b].sort().join('|')
+    if (!seen.has(k)) { seen.add(k); edges.push([a, b]) }
+  }
+  // Force-directed topology layout.  Initial positions come from real geography,
+  // so the final diagram retains the west/south/east orientation of the network.
+  for (let iter = 0; iter < 220; iter++) {
+    const disp = Object.fromEntries(codes.map(c => [c, [0, 0]]))
+    for (const a of codes) for (const b of codes) {
+      if (a === b) continue
+      const dx = pos[a][0] - pos[b][0], dy = pos[a][1] - pos[b][1]
+      const d2 = dx * dx + dy * dy + 1
+      const d = Math.sqrt(d2)
+      const force = 9000 / d2
+      disp[a][0] += dx / d * force; disp[a][1] += dy / d * force
+    }
+    for (const [a, b] of edges) {
+      const dx = pos[b][0] - pos[a][0], dy = pos[b][1] - pos[a][1]
+      const d = Math.sqrt(dx * dx + dy * dy) + 1
+      const force = (d - 38) * 0.025
+      disp[a][0] += dx * force; disp[a][1] += dy * force
+      disp[b][0] -= dx * force; disp[b][1] -= dy * force
+    }
+    for (const c of codes) {
+      const factor = iter > 160 ? 0.28 : 0.42
+      pos[c][0] += disp[c][0] * factor
+      pos[c][1] += disp[c][1] * factor
+    }
+  }
+  const xs = codes.map(c => pos[c][0]), ys = codes.map(c => pos[c][1])
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+  const sx = x1 === x0 ? 1 : 920 / (x1 - x0), sy = y1 === y0 ? 1 : 560 / (y1 - y0)
+  for (const c of codes) pos[c] = [(pos[c][0] - (x0 + x1) / 2) * sx, (pos[c][1] - (y0 + y1) / 2) * sy]
+  return pos
 }
 
 function buildGeometry() {
@@ -66,13 +114,11 @@ function buildGeometry() {
     project = geo
     for (const [k, pts] of Object.entries(data.paths)) measures[k] = measure(pts.map(geo))
   } else {
-    const pos = {}
-    for (const c of Object.keys(data.stations)) { const p = schematicPosition(c); if (p) pos[c] = p }
+    const pos = schematicLayout()
     project = null
     for (const k of Object.keys(data.paths)) {
-      const [a, b] = k.split('-'), sa = data.stations[a]?.[4], sb = data.stations[b]?.[4]
-      // only along one spine, or meeting at Vadodara: never draw across the schematic
-      if (pos[a] && pos[b] && (sa === sb || a === 'BRC' || b === 'BRC')) measures[k] = measure([pos[a], pos[b]])
+      const [a, b] = k.split('-')
+      if (pos[a] && pos[b]) measures[k] = measure([pos[a], pos[b]])
     }
     measures.__pos = pos
   }
@@ -83,7 +129,29 @@ const toScreen = ([x, y]) => [x * zoom + dx, y * zoom + dy]
 // ---------------------------------------------------------------- drawing
 function filterLegs() {
   const sec = $('section').value, fb = $('fallback').checked
-  visible = legs.filter(l => (fb || l[7] === 0) && (!sec || l[9] === sec) && measures[l[8]] && data.stations[l[1]] && data.stations[l[2]] && l[4] > l[3])
+  const category = $('category')?.value || ''
+  const direction = $('direction')?.value || ''
+  const punctuality = $('punctuality')?.value || ''
+  visible = legs.filter(l => {
+    if (!fb && l[7] !== 0) return false
+    if (!measures[l[8]] || !data.stations[l[1]] || !data.stations[l[2]] || l[4] <= l[3]) return false
+    if (category && data.trains[l[0]]?.category !== category) return false
+    if (direction && directionOfLeg(l) !== direction) return false
+    if (punctuality) {
+      const report = liveManager.get(l[0])?.report
+      const status = report ? classifyDelay(report) : 'no-report'
+      if (punctuality === 'no-report' ? status !== 'no-report' && status !== 'cancelled' : status !== punctuality) return false
+    }
+    if (!sec) return true
+    if (sec === '__main_lines') return MAIN_SECTIONS.includes(l[9])
+    if (sec === '__branch_lines') return l[9] === 'Branch lines'
+    if (sec.startsWith('group-')) {
+      const group = MONITORING_GROUPS.find(g => g.id === sec)
+      if (!group) return false
+      return group.paths.some(([a, b]) => (l[1] === a && l[2] === b) || (l[1] === b && l[2] === a))
+    }
+    return l[9] === sec
+  })
 }
 
 function drawStatic() {
@@ -116,7 +184,7 @@ function drawStatic() {
   }
   $('note').textContent = mode === 'geo'
     ? `${codes.size} stations · ${keys.size} mapped links · positions interpolated between scheduled timing points only`
-    : `Schematic: ST–BRC–ADI and BRC–GDA spines, direction lanes. Branch lines are shown in geographical mode.`
+    : `Schematic: ST–BRC–ADI and BRC–GDA spines, with branch stations and branch-line paths retained around Vadodara.`
   if (!fitted) fit()
   else place()
   highlight()
@@ -134,7 +202,13 @@ function fit() {
 function place() {
   $('world').setAttribute('transform', `translate(${dx} ${dy}) scale(${zoom})`)
   $('map').classList.toggle('zoomed', zoom > fitZoom() * 2.2)
-  for (const [c, g] of pins) { const p = stationXY(c); if (p) { const [x, y] = toScreen(p); g.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`) } }
+  for (const [c, g] of pins) {
+    const p = stationXY(c)
+    if (p && Number.isFinite(p[0]) && Number.isFinite(p[1])) {
+      const [x, y] = toScreen(p)
+      if (Number.isFinite(x) && Number.isFinite(y)) g.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`)
+    }
+  }
   drawReported()
   frame(true)
 }
@@ -172,8 +246,10 @@ function frame(force) {
   const items = []
   for (const [n, r] of runs) {
     const m = measures[r.leg[8]]
+    if (!m) continue
     const reversed = [r.leg[1], r.leg[2]].sort()[0] !== r.leg[1]
     let p = along(m, r.f, reversed)
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.angle)) continue
     let [x, y] = toScreen([p.x, p.y])
     if (mode === 'schematic') {
       // lane offset: perpendicular to direction of travel
@@ -199,17 +275,40 @@ function frame(force) {
     arrow.setAttribute('transform', `rotate(${(it.angle * 180 / Math.PI).toFixed(1)})`)
     arrow.style.display = it.r.halted ? 'none' : ''
     g.children[2].setAttribute('transform', `translate(0 ${oy}) scale(${LABEL})`)
-    g.setAttribute('class', [it.r.leg[7] && !OPEN ? 'fb' : 'wtt', it.r.halted ? 'halt' : '', it.n === selTrain ? 'sel' : ''].join(' '))
+    const rect = g.children[2].children[0]
+    const labelText = g.children[2].children[1]
+    const labelMode = $('label-mode')?.value || 'delay'
+    rect.setAttribute('width', labelMode === 'compact' ? '60' : '96')
+    const report = liveManager.get(it.n)?.report
+    const status = reportStatus(it.n)
+    const delay = report?.latest?.delay
+    const delayText = status === 'no-report' ? '--' : status === 'cancelled' ? 'CAN' : Number.isFinite(delay) ? (delay > 0 ? '+' + delay + 'm' : delay < 0 ? Math.abs(delay) + 'm early' : 'RT') : '--'
+    labelText.textContent = labelMode === 'compact' ? it.n : labelMode === 'timing' ? `${it.n} ${delayText}` : `${it.n} ${delayText}`
+    if (labelMode === 'timing' && report?.latest) {
+      g.querySelector('title').textContent = `${it.n} · ${report.latest.code} · ${report.latest.event} · ${delayText} · update ${fmtTime(report.stamp)} IST`
+    }
+    const colourMode = $('colour-mode')?.value || 'category'
+    if (colourMode === 'punctuality') {
+      const status = reportStatus(it.n)
+      rect.setAttribute('fill', status === 'right' ? '#63d3bc' : status === 'late-10' ? '#ffd166' : status === 'late-30' ? '#ff922b' : status === 'late-31' ? '#ff6b6b' : '#7f8c8d')
+    } else if (colourMode === 'direction') {
+      rect.setAttribute('fill', directionOfLeg(it.r.leg) === 'UP' ? '#69db7c' : '#74c0fc')
+    } else if (colourMode === 'availability') {
+      const entry = liveManager.get(it.n)
+      rect.setAttribute('fill', entry?.report?.cancelled ? '#adb5bd' : entry?.report?.old ? '#ff922b' : entry ? '#63d3bc' : '#7f8c8d')
+    } else rect.setAttribute('fill', colorOf(data.trains[it.n]?.category))
+    g.setAttribute('class', [it.r.leg[7] ? 'fb' : 'wtt', it.r.halted ? 'halt' : '', it.n === selTrain ? 'sel' : ''].join(' '))
     if (it.n === selTrain) $('traffic').append(g)
   }
   for (const [n, g] of markers) if (!runs.has(n)) { g.remove(); markers.delete(n) }
   const wtt = [...runs.values()].filter(r => r.leg[7] === 0).length
-  $('count').textContent = `${runs.size} active scheduled trains`
-  $('countsplit').textContent = OPEN ? 'public open-data timetable' : `${wtt} on WTT timings · ${runs.size - wtt} TrainRadar fallback`
+  if ($('count')) $('count').textContent = `${runs.size} active scheduled trains`
+  if ($('countsplit')) $('countsplit').textContent = `${wtt} public timetable · ${runs.size - wtt} public fallback`
   $('simtime').textContent = `${live ? 'Current' : paused ? 'Paused' : 'Replay ' + rate + '×'} · ${fmtDate(ms)} ${fmtTime(ms)} IST`
   const real = Date.now()
   $('date').textContent = fmtDate(real); $('clock').textContent = fmtTime(real)
   if (force || performance.now() - lastInfo > 1000) { lastInfo = performance.now(); renderInfo() }
+  if (force || performance.now() - lastInfo > 1000) updateManagementAndDashboard()
 }
 
 function loop(t) {
@@ -246,6 +345,30 @@ function trainTimeline(n) {
   }
   for (const r of rows) if (r.kind === 'pass/stop') r.kind = r.arr == null ? 'dep' : 'halt'
   return rows
+}
+
+function trainTimingComparison(n) {
+  const scheduled = trainTimeline(n)
+  const report = liveManager.get(n)?.report
+  const reportRows = report?.rows || []
+  const observed = new Map(reportRows.map(r => [r.code, r]))
+  const formatScheduled = ms => ms == null ? '—' : hms(ms).slice(0, 5)
+  const formatActual = r => r == null ? '—' : fmtTime(r).slice(0, 5)
+  const diff = (actual, scheduledMs) => {
+    if (actual == null || scheduledMs == null) return '—'
+    const minute = Math.round((actual - scheduledMs) / 60000)
+    return minute === 0 ? 'RT' : (minute > 0 ? '+' + minute : String(minute)) + 'm'
+  }
+  const rows = scheduled.filter((r, i, all) => i === 0 || all[i - 1].code !== r.code).map(r => {
+    const actual = observed.get(r.code)
+    const arrActual = actual?.arrObserved ? actual.arr : undefined
+    const depActual = actual?.depObserved ? actual.dep : undefined
+    const stale = report?.old ? ' stale' : ''
+    const latest = report?.latest?.code === r.code ? ' latest' : ''
+    return `<tr class="${stale}${latest}"><td>${esc(r.code)}</td><td>${formatScheduled(r.arr)}</td><td>${formatActual(arrActual)}</td><td>${diff(arrActual, r.arr)}</td><td>${formatScheduled(r.dep)}</td><td>${formatActual(depActual)}</td><td>${diff(depActual, r.dep)}</td></tr>`
+  })
+  if (!rows.length) return '<p class="hint">No available station comparison.</p>'
+  return `<table class="timing-table"><tr><th>Station</th><th>TT Arr</th><th>Act Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Δ</th></tr>${rows.join('')}</table>`
 }
 
 // ---------------------------------------------------------------- live reports (click only)
@@ -296,8 +419,9 @@ async function checkLive(n) {
   const e = liveEntry(n)
   e.status = 'loading'; e.error = null; renderInfo()
   try {
-    const res = await requestLive(n, e.day)
-    e.report = readLive(res.raw, n, e.day); e.cached = res.cached; e.status = 'ok'
+    const entry = await liveManager.request(n, e.day)
+    if (entry.unavailable) throw new Error(entry.reason)
+    e.report = entry.report; e.cached = entry.cached; e.status = 'ok'
   } catch (err) {
     e.status = 'error'; e.report = null
     e.error = err?.name === 'TimeoutError' ? 'Live service did not respond in 12 s' : err?.name === 'TypeError' ? 'Live service unreachable (network)' : (err?.message || 'No report')
@@ -336,27 +460,28 @@ function renderInfo() {
     const srcs = new Set(visible.filter(l => l[0] === n).map(l => l[7]))
     box.innerHTML = `<h2>${esc(n)}</h2><div>${esc(t.name || t.wtt_title || '')}</div>
       <p><span class="tag" style="background:${colorOf(t.category)};color:#08131b">${esc(t.category || 'Category n/a')}</span>
-      ${srcs.has(0) ? '<span class="tag wtt">WTT provisional</span>' : ''}${srcs.has(1) ? (OPEN ? '<span class="tag fb">Public timetable (TrainRadar)</span>' : '<span class="tag fb">TrainRadar fallback</span>') : ''}</p>
+      ${srcs.has(0) ? '<span class="tag wtt">Public timetable</span>' : ''}${srcs.has(1) ? '<span class="tag fb">Public timetable fallback</span>' : ''}</p>
       <dl><dt>Status</dt><dd>${esc(status)}</dd>
       ${r ? `<dt>Direction</dt><dd>${esc(r.leg[1])} → ${esc(r.leg[2])} (${esc(r.leg[9])})</dd><dt>Running days</dt><dd>${esc(r.leg[10])} · run day ${DAYS[weekday(r.originDay)]}</dd><dt>Evidence</dt><dd>${esc(r.leg[11])}</dd>` : ''}
-      ${t.wtt_days ? `<dt>WTT days</dt><dd>${esc(t.wtt_days)}</dd>` : ''}${t.load ? `<dt>Load (WTT, raw OCR)</dt><dd>${esc(t.load)}</dd>` : ''}
+      ${t.wtt_days ? `<dt>Running days</dt><dd>${esc(t.wtt_days)}</dd>` : ''}${t.load ? `<dt>Load</dt><dd>${esc(t.load)}</dd>` : ''}
       ${t.speed ? `<dt>Max speed</dt><dd>${esc(t.speed)}</dd>` : ''}${t.category_source ? `<dt>Category from</dt><dd>${esc(t.category_source)}</dd>` : ''}</dl>
       <h3>Scheduled timing points in view</h3>
       <table><tr><th>Station</th><th>Arr</th><th>Dep</th><th></th></tr>${rows.map(x => `<tr class="${x.kind === 'pass' ? 'pass' : ''} ${r && (x.code === r.leg[1] || x.code === r.leg[2]) ? 'now' : ''}">
       <td><a data-st="${esc(x.code)}">${esc(x.code)}</a></td><td>${x.arr != null ? hms(x.arr) : ''}</td><td>${x.dep != null ? hms(x.dep) : ''}</td><td>${x.kind === 'pass' ? 'pass' : x.kind === 'halt' ? 'halt' : ''}${x.src ? ' · TR' : ''}</td></tr>`).join('')}</table>
       ${liveSection(n, rows)}
-      <p class="hint">${OPEN ? 'Map positions are scheduled only, from the public TrainRadar timetable (not an official working timetable); legs are drawn only over mapped, connected track.' : 'Map positions are scheduled only. Unmatched WTT timing rows are omitted; legs are drawn only over mapped, connected track.'}</p>`
+      <p class="hint">Map positions are scheduled only. Unmatched timetable timing rows are omitted; legs are drawn only over mapped, connected track.</p>`
+    if ($('timing-content')) $('timing-content').innerHTML = `<h3>${esc(n)} · ${esc(t.name || '')}</h3>${trainTimingComparison(n)}`
   } else if (selStation) {
     const c = selStation, s = data.stations[c]
     const { day, tod } = istParts(simNow())
     const board = stationBoard(visible, c, day, tod, 7200).slice(0, 40)
     const fac = (data.facilities[c] || [])
     box.innerHTML = `<h2>${esc(s[2])}</h2><div>${esc(c)} · ${esc(s[4])}</div>
-      <dl><dt>Coordinates</dt><dd>${s[1].toFixed(4)}, ${s[0].toFixed(4)} (TrainRadar / OSM)</dd>${OPEN ? '' : `<dt>WTT rows</dt><dd>${s[3] || 'not matched in WTT'}</dd>`}</dl>
+      <dl><dt>Coordinates</dt><dd>${s[1].toFixed(4)}, ${s[0].toFixed(4)} (TrainRadar / OSM)</dd><dt>Timetable references</dt><dd>${s[3] || 'not matched in timetable'}</dd></dl>
       <h3>Next 2 hours (scheduled)</h3>
       ${board.length ? `<table><tr><th>Time</th><th>Train</th><th></th><th>From/To</th></tr>${board.map(e => `<tr class="${e.type === 'pass' ? 'pass' : ''}">
       <td>${hms(e.abs)}</td><td><a data-tr="${esc(e.number)}">${esc(e.number)}</a>${e.src ? ' <span class="tag fb">TR</span>' : ''}</td><td>${e.type === 'dep' ? 'Dep' : e.type === 'pass' ? 'Pass' : 'Arr' + (e.dwell ? ' +' + Math.round(e.dwell / 60) + 'm' : '')}</td><td>${esc(e.other)}</td></tr>`).join('')}</table>` : '<p class="hint">No scheduled events in the next two hours for the current filters.</p>'}
-      ${fac.length ? `<h3>WTT reference lines (unreviewed)</h3>${fac.map(f => `<p class="hint">p.${esc(f.page)} · ${esc(f.category)}: ${esc(f.text)}</p>`).join('')}` : ''}`
+      ${fac.length ? `<h3>Public reference lines (unreviewed)</h3>${fac.map(f => `<p class="hint">p.${esc(f.page)} · ${esc(f.category)}: ${esc(f.text)}</p>`).join('')}` : ''}`
   }
 }
 
@@ -368,6 +493,27 @@ function pickStation(c) {
   if (!data.stations[c]) return
   selStation = c; selTrain = ''; $('stationq').value = c; $('trainq').value = ''
   highlight(); frame(true)
+}
+
+function toggleSidebar(force) {
+  const collapsed = typeof force === 'boolean' ? force : !document.body.classList.contains('sidebar-collapsed')
+  document.body.classList.toggle('sidebar-collapsed', collapsed)
+  localStorage.setItem('brc-sidebar-collapsed', collapsed ? '1' : '0')
+  setTimeout(() => { const svg = $('map'); const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); fit() }, 260)
+}
+
+function toggleDashboard(force) {
+  const collapsed = typeof force === 'boolean' ? force : !$('right-panel').classList.contains('collapsed')
+  $('right-panel').classList.toggle('collapsed', collapsed)
+  localStorage.setItem('brc-dashboard-collapsed', collapsed ? '1' : '0')
+  setTimeout(() => { const svg = $('map'); const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); fit() }, 260)
+}
+
+async function refreshVisibleReports() {
+  const numbers = [...new Set(visible.map(l => l[0]))].slice(0, 40)
+  const day = istParts(simNow()).day
+  for (const number of numbers) await liveManager.request(number, day)
+  drawReported(); updateManagementAndDashboard()
 }
 
 // ---------------------------------------------------------------- controls
@@ -383,15 +529,28 @@ function bindControls() {
   svg.addEventListener('pointermove', e => { if (!drag) return; dx += e.clientX - drag[0]; dy += e.clientY - drag[1]; drag = [e.clientX, e.clientY]; place() })
   const end = () => { drag = null; svg.classList.remove('drag') }
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end)
-  $('pause').onclick = () => { setSim(simNow()); paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; $('pause').classList.toggle('on', paused) }
-  $('live').onclick = () => { live = true; paused = false; rate = 1; $('speed').value = '1'; $('replay').value = ''; $('pause').textContent = 'Pause'; $('pause').classList.remove('on') }
-  $('speed').onchange = () => { setSim(simNow()); rate = Number($('speed').value) }
-  $('replay').onchange = () => { if ($('replay').value) { const v = $('replay').value; setSim(Date.parse((v.length === 16 ? v + ':00' : v) + '+05:30')) } }
-  $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+  if ($('pause')) $('pause').onclick = () => { setSim(simNow()); paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; $('pause').classList.toggle('on', paused) }
+  if ($('live')) $('live').onclick = () => { live = true; paused = false; rate = 1; $('speed').value = '1'; $('replay').value = ''; $('pause').textContent = 'Pause'; $('pause').classList.remove('on') }
+  if ($('speed')) $('speed').onchange = () => { setSim(simNow()); rate = Number($('speed').value) }
+  if ($('replay')) $('replay').onchange = () => { if ($('replay').value) { const v = $('replay').value; setSim(Date.parse((v.length === 16 ? v + ':00' : v) + '+05:30')) } }
+  if ($('full')) $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
   document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen' })
-  $('mode').onchange = () => { mode = $('mode').value; fitted = false; drawStatic() }
-  $('section').onchange = () => { fitted = false; drawStatic() }
-  $('fallback').onchange = () => drawStatic()
+  if ($('mode')) $('mode').onchange = () => { mode = $('mode').value; fitted = false; drawStatic() }
+  if ($('section')) $('section').onchange = () => { fitted = false; drawStatic(); setTimeout(fit, 50) }
+  if ($('fallback')) $('fallback').onchange = () => drawStatic()
+  for (const id of ['direction', 'category', 'punctuality', 'colour-mode']) {
+    if ($(id)) $(id).onchange = () => { if (id === 'category' || id === 'direction' || id === 'punctuality') { fitted = false; drawStatic() } else if (id === 'colour-mode') legend() }
+  }
+  if ($('side-toggle')) $('side-toggle').onclick = () => toggleSidebar()
+  if ($('right-panel-toggle')) $('right-panel-toggle').onclick = () => toggleDashboard()
+  if ($('status-table')) $('status-table').addEventListener('click', e => {
+    const sectionButton = e.target.closest('[data-section]')
+    if (!sectionButton) return
+    if (!sectionButton.dataset.status) $('section').value = sectionButton.dataset.section
+    else $('punctuality').value = sectionButton.dataset.status
+    fitted = false; drawStatic()
+  })
+  if ($('refresh-live')) $('refresh-live').onclick = () => refreshVisibleReports()
   const search = (id, choices, pick) => {
     const go = () => {
       const v = $(id).value.trim().toUpperCase(); if (!v) return
@@ -409,7 +568,20 @@ function bindControls() {
   const tr = [...new Set(legs.map(l => l[0]))].sort().map(k => [k, data.trains[k]?.name || data.trains[k]?.wtt_title || ''])
   for (const [list, items] of [['stationlist', st], ['trainlist', tr]]) for (const [k, v] of items) { const o = document.createElement('option'); o.value = k; o.label = v; $(list).append(o) }
   search('stationq', st, pickStation); search('trainq', tr, pickTrain)
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { selTrain = selStation = ''; highlight(); $('info').innerHTML = '<p class="hint">Select a train or station on the map, or search above.</p>' } })
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input,select,textarea')) return
+    const key = e.key.toLowerCase()
+    if (key === 'b') toggleSidebar()
+    else if (key === 'd') toggleDashboard()
+    else if (key === 'm') { $('mode').value = mode === 'geo' ? 'schematic' : 'geo'; $('mode').dispatchEvent(new Event('change')) }
+    else if (key === 'r') fit()
+    else if (key === 'f') $('full').click()
+    else if (key === 'c') {
+      const select = $('colour-mode'), values = ['category', 'punctuality', 'direction', 'availability']
+      select.value = values[(values.indexOf(select.value) + 1) % values.length]
+      legend()
+    } else if (e.key === 'Escape') { selTrain = selStation = ''; highlight(); $('info').innerHTML = '<p class="hint">Select a train or station on the map, or search above.</p>' }
+  })
   const info = $('info')
   info.addEventListener('pointerdown', () => { infoHold = true })
   window.addEventListener('pointerup', () => { setTimeout(() => { infoHold = false }, 0) })
@@ -425,12 +597,12 @@ function bindControls() {
 }
 
 async function health() {
-  const stale = performance.now() - lastFrame > 5000 && !document.hidden
   if (STATIC) {
-    $('health').textContent = `${stale ? 'RENDER STALLED · ' : ''}Data ${data.meta?.built_at?.slice(0, 10) || 'n/a'} · ${data.meta?.edition || ''}`
-    $('health').className = stale ? 'stale' : ''
+    $('health').textContent = 'Public snapshot · live reports on request'
+    $('health').className = ''
     return
   }
+  const stale = performance.now() - lastFrame > 5000 && !document.hidden
   try {
     const h = await (await fetch('/api/health', { cache: 'no-store' })).json()
     $('health').textContent = `${stale ? 'RENDER STALLED · ' : ''}Data ${h.snapshot_built?.slice(0, 16).replace('T', ' ') || 'n/a'}${h.source ? ' · ' + h.source : ''} · backend OK`
@@ -440,24 +612,124 @@ async function health() {
 
 function legend() {
   const cats = [...new Set(Object.values(data.trains).map(t => t.category).filter(Boolean))].sort()
-  $('legend').innerHTML = cats.map(c => `<span><i style="background:${colorOf(c)}"></i>${esc(c)}</span>`).join('') +
-    `<span><i style="background:#9fb4c4"></i>Unclassified</span>${OPEN ? '' : '<span><i class="fb"></i>TrainRadar fallback</span>'}<span><i style="background:#555;border:2px solid #fff"></i>Halted</span><span>▶ direction of travel</span>`
+  const mode = $('colour-mode')?.value || 'category'
+  let items
+  if (mode === 'punctuality') items = [['#63d3bc','Right / early'],['#ffd166','Late 1–10'],['#ff922b','Late &gt;10–30'],['#ff6b6b','Late &gt;30'],['#7f8c8d','No fresh report']]
+  else if (mode === 'direction') items = [['#69db7c','UP'],['#74c0fc','DOWN']]
+  else if (mode === 'availability') items = [['#63d3bc','Recently reported'],['#ff922b','Stale / estimated'],['#7f8c8d','Scheduled only'],['#adb5bd','Cancelled']]
+  else items = cats.map(c => [colorOf(c), c]).concat([['#9fb4c4','Unclassified']])
+  $('legend').innerHTML = items.map(([color,label]) => `<span><i style="background:${color}"></i>${esc(label)}</span>`).join('') +
+    `<span><i class="fb"></i>TrainRadar fallback</span><span><i style="background:#555;border:2px solid #fff"></i>Halted</span><span>▶ direction of travel</span>`
+}
+
+function activeTrainNumbers() {
+  return new Set([...runs.keys()])
+}
+
+function reportStatus(number) {
+  const report = liveManager.get(number)?.report
+  if (!report) return 'no-report'
+  if (report.cancelled) return 'cancelled'
+  return classifyDelay(report)
+}
+
+function sectionTrainLegs(section) {
+  if (section === '__division') return [...runs.values()].map(r => r.leg)
+  if (section === '__main_lines') return [...runs.values()].map(r => r.leg).filter(l => MAIN_SECTIONS.includes(l[9]))
+  if (section === '__branch_lines') return [...runs.values()].map(r => r.leg).filter(l => l[9] === 'Branch lines')
+  const group = MONITORING_GROUPS.find(g => g.id === section)
+  if (group) return [...runs.values()].map(r => r.leg).filter(l =>
+    group.paths.some(([a, b]) => (l[1] === a && l[2] === b) || (l[1] === b && l[2] === a)))
+  return [...runs.values()].map(r => r.leg).filter(l => l[9] === section)
+}
+
+function updateManagementAndDashboard() {
+  const active = activeTrainNumbers()
+  const counts = { right: 0, 'late-10': 0, 'late-30': 0, 'late-31': 0, 'no-report': 0, up: 0, down: 0, cancelled: 0 }
+  for (const number of active) {
+    const r = runs.get(number)
+    if (!r) continue
+    const status = reportStatus(number)
+    if (counts[status] !== undefined) counts[status]++
+    const direction = directionOfLeg(r.leg)
+    if (direction === 'UP') counts.up++
+    if (direction === 'DOWN') counts.down++
+  }
+  $('kpi-active').textContent = active.size
+  $('kpi-up').textContent = counts.up
+  $('kpi-down').textContent = counts.down
+  $('kpi-right').textContent = counts.right
+  $('kpi-late10').textContent = counts['late-10']
+  $('kpi-late30').textContent = counts['late-30']
+  $('kpi-late31').textContent = counts['late-31']
+  $('kpi-noreport').textContent = counts['no-report']
+
+  const rows = [
+    { id: 'group-1', name: 'Sec 1', title: 'BRC–MYG' },
+    { id: 'group-2', name: 'Sec 2', title: 'MYG–BRC–PIO–BJW' },
+    { id: 'group-3', name: 'Sec 3', title: 'BJW–GER | ANN–CBY | ANND–CBY' },
+    { id: 'group-4', name: 'Sec 4', title: 'PIO–GDA | ANND–GDA | PRTN–DB–EKNR | DB–CTD–TDRD' },
+  ]
+  const body = $('status-table').querySelector('tbody')
+  body.replaceChildren()
+  for (const row of rows) {
+    const legsInSection = sectionTrainLegs(row.id)
+    const numbers = new Set(legsInSection.map(l => l[0]))
+    const bucket = { right: 0, 'late-10': 0, 'late-30': 0, 'late-31': 0, 'no-report': 0 }
+    for (const number of numbers) {
+      const status = reportStatus(number)
+      if (status === 'cancelled') continue
+      if (bucket[status] !== undefined) bucket[status]++
+      else bucket['no-report']++
+    }
+    const valid = bucket.right + bucket['late-10'] + bucket['late-30'] + bucket['late-31']
+    const percent = valid ? ((bucket.right / valid) * 100).toFixed(1) + '%' : '—'
+    const tr = document.createElement('tr')
+    tr.innerHTML = `<td><button class="status-section" data-section="${esc(row.id)}" title="${esc(row.title)}">${esc(row.name)}</button></td>
+      <td><button class="status-count" data-section="${esc(row.id)}" title="${esc(row.title)}">${numbers.size}</button></td>
+      <td><button class="status-count right" data-section="${esc(row.id)}" data-status="right">${bucket.right}</button></td>
+      <td><button class="status-count late10" data-section="${esc(row.id)}" data-status="late-10">${bucket['late-10']}</button></td>
+      <td><button class="status-count late30" data-section="${esc(row.id)}" data-status="late-30">${bucket['late-30']}</button></td>
+      <td><button class="status-count late31" data-section="${esc(row.id)}" data-status="late-31">${bucket['late-31']}</button></td>
+      <td><button class="status-count grey" data-section="${esc(row.id)}" data-status="no-report">${bucket['no-report']}</button></td>`
+    body.append(tr)
+  }
+  const divisionLegs = sectionTrainLegs('__division')
+  const divisionNumbers = new Set(divisionLegs.map(l => l[0]))
+  const divisionBucket = { right: 0, 'late-10': 0, 'late-30': 0, 'late-31': 0, 'no-report': 0 }
+  for (const number of divisionNumbers) {
+    const status = reportStatus(number)
+    if (status === 'cancelled') continue
+    if (divisionBucket[status] !== undefined) divisionBucket[status]++
+    else divisionBucket['no-report']++
+  }
+  const valid = divisionBucket.right + divisionBucket['late-10'] + divisionBucket['late-30'] + divisionBucket['late-31']
+  const tr = document.createElement('tr')
+  tr.className = 'division-total'
+  tr.innerHTML = `<td><button class="status-section" data-section="">TOTAL</button></td><td>${divisionNumbers.size}</td><td>${divisionBucket.right}</td><td>${divisionBucket['late-10']}</td><td>${divisionBucket['late-30']}</td><td>${divisionBucket['late-31']}</td><td>${divisionBucket['no-report']}</td>`
+  body.append(tr)
+  const stats = liveManager.stats()
+  $('coverage').textContent = `Report coverage: ${stats.valid}/${divisionNumbers.size} · valid ${stats.valid} · stale ${stats.stale}`
+  $('right-percent').textContent = `RT% ${valid ? ((divisionBucket.right / valid) * 100).toFixed(1) + '%' : '—'}`
+  if ($('last-report')) $('last-report').textContent = `Last update ${stats.lastSuccess ? fmtTime(stats.lastSuccess) : '—'} IST`
 }
 
 async function init() {
   const res = await fetch(STATIC ? 'snapshot.json' : '/api/snapshot', { cache: 'no-store' })
   if (!res.ok) throw Error('snapshot')
   data = await res.json()
-  data.meta ||= {}; OPEN = data.meta.mode === 'open'
-  if (OPEN) {
-    document.body.classList.add('open')
-    $('banner').innerHTML = '<span>TIMETABLE SIMULATION · PUBLIC OPEN DATA</span><b>NOT OFFICIAL — NOT FOR TRAIN CONTROL</b>'
-    $('fallback').checked = true; $('fallback').closest('label').style.display = 'none'
-    $('credit').textContent = 'Timings: TrainRadar public timetable, derived from the pjay-in archive (CC BY 4.0) · Track geometry and stations © OpenStreetMap contributors (ODbL) via TrainRadar · Land: Natural Earth · Live reports on request: Loko / Where Is My Train (unofficial)'
-  }
   data.trains ||= {}; data.facilities ||= {}; data.basemap ||= { rails: [], land: [] }; data.paths ||= {}
   legs = (data.legs || []).filter(l => Array.isArray(l) && l.length >= 13)
-  for (const s of [...new Set(legs.map(l => l[9]))].sort()) $('section').add(new Option(s, s))
+  $('section').replaceChildren()
+  $('section').add(new Option('All Sections', ''))
+  $('section').add(new Option('Section 1 · BRC–MYG', 'group-1'))
+  $('section').add(new Option('Section 2 · MYG–BRC–PIO–BJW', 'group-2'))
+  $('section').add(new Option('Section 3 · BJW–GER & Branches', 'group-3'))
+  $('section').add(new Option('Section 4 · PIO–GDA & Branches', 'group-4'))
+  const categories = [...new Set(Object.values(data.trains).map(t => t.category).filter(Boolean))].sort()
+  for (const category of categories) $('category').add(new Option(category, category))
+  if (localStorage.getItem('brc-sidebar-collapsed') === '1') toggleSidebar(true)
+  if (localStorage.getItem('brc-dashboard-collapsed') === '1') toggleDashboard(true)
   bindControls(); legend(); drawStatic(); health()
   if (WALL) {
     // Unattended display: re-fit on resize and reload every 6 h to pick up new data feeds.
@@ -471,6 +743,6 @@ async function init() {
 }
 init().catch(err => {
   console.error(err)
-  $('count').textContent = 'Schedule unavailable'
-  $('note').textContent = STATIC ? 'Schedule data could not be loaded.' : 'Local schedule could not be loaded. Check that the backend is running (START_APP) and that the import has been run.'
+  if ($('count')) $('count').textContent = 'Schedule unavailable'
+  $('note').textContent = 'Local schedule could not be loaded. Check that the backend is running (START_APP) and that the import has been run.'
 })
