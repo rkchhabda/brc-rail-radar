@@ -379,7 +379,7 @@ def menu():
         except tk.TclError:
             pass
     fg, bg, btn = "#e6eef2", "#0f2130", "#1b3446"
-    tk.Label(root, text="WTT SCHEDULE SIMULATION — PROVISIONAL DATA — NOT FOR TRAIN CONTROL", bg="#6b3f10", fg="#ffe2b0",
+    tk.Label(root, text="TIMETABLE SIMULATION — UNOFFICIAL REPORTS — NOT FOR TRAIN CONTROL", bg="#6b3f10", fg="#ffe2b0",
              font=("Segoe UI", 9, "bold"), padx=10, pady=4).pack(fill="x")
     tk.Label(root, text="BRC / Rail Radar", bg=bg, fg="#5fe0c8", font=("Segoe UI", 20, "bold")).pack(pady=(12, 0))
     tk.Label(root, text="Vadodara Division · scheduled train movements", bg=bg, fg="#93aebd", font=("Segoe UI", 10)).pack()

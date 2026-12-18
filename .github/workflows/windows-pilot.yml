@@ -29,6 +29,17 @@ jobs:
             python -c "from playwright.sync_api import sync_playwright; w=sync_playwright().start(); b=w.chromium.launch(channel='msedge'); p=b.new_page(); p.goto('http://127.0.0.1:8765/'); p.wait_for_selector('#pins g'); p.click('#open-supervisor'); p.wait_for_selector('#su-tabs button'); b.close(); w.stop()"
             if ($LASTEXITCODE) { throw 'UI smoke test failed' }
           } finally { Stop-Process -Id $exe.Id -ErrorAction SilentlyContinue }
+      - name: Verify desktop menu
+        shell: pwsh
+        run: |
+          $env:BRC_DATA_DIR = Join-Path $env:RUNNER_TEMP 'public-smoke'
+          $menu = Start-Process ..\public-release\BRCRailRadar.exe -PassThru
+          try {
+            Start-Sleep -Seconds 12
+            $window = Get-Process -Name BRCRailRadar | Where-Object { $_.MainWindowTitle -like '*BRC Rail Radar*' }
+            if (!$window) { throw 'Menu window did not open' }
+            $window.MainWindowTitle
+          } finally { taskkill /PID $menu.Id /T /F }
       - run: Copy-Item ../public-release ./bundle -Recurse
       - uses: actions/upload-artifact@v4
         with:
