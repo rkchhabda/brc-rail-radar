@@ -126,3 +126,26 @@ body.sidebar-collapsed #side-toggle{right:-14px;transform:rotate(180deg)}
 #note{max-width:calc(100% - 340px)}
 body.wall #right-panel{width:270px}
 @media (max-height:700px){#right-panel{max-height:calc(100% - 70px)}#selected-timing{max-height:90px}}
+
+/* Keep map controls reachable with both information panels open. */
+#side{overflow-x:hidden}
+#side-toggle,body.sidebar-collapsed #side-toggle{right:5px;top:3px}
+#side label:first-of-type{padding-top:12px}
+#right-panel{overflow:auto;max-width:calc(100% - 36px)}
+#right-panel.collapsed{height:38px;width:38px;overflow:hidden}
+.zoom{top:auto;bottom:3rem;right:auto;left:.6rem;z-index:3}
+#note,#credit{pointer-events:none}
+#reported g{cursor:pointer;pointer-events:all}
+#side [hidden]{display:none}
+#status-table button{min-width:19px;min-height:22px}
+#status-table button:hover,#status-table button:focus{background:#285472}
+@media(max-width:760px){
+  #right-panel:not(.collapsed){max-height:52%}
+  #side:not(:only-child){max-width:60vw}
+  header{flex-wrap:wrap}
+  .kpis{display:none}
+  #banner{flex-wrap:wrap}
+  #note,#credit{display:none}
+  footer{gap:.25rem;padding:.3rem}
+  .zoom{bottom:1rem}
+}
