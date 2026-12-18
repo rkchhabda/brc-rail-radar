@@ -228,3 +228,4 @@ body.wall #right-panel{width:270px}
 #su-body section[data-dir=UNASSIGNED]{flex-grow:.6}
 #su-body section:only-child{flex-grow:1}
 @media(min-width:1950px){#su-body{display:grid;grid-template-columns:1fr 1fr}#su-body section:only-child,#su-body section[data-dir=UNASSIGNED]{grid-column:1/-1}}
+@media(min-width:1301px) and (max-width:1550px){header{gap:.65rem}.brand-block .sub{display:none}.kpi{min-width:60px}}

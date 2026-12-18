@@ -5,14 +5,14 @@ import {stationEvents} from './live.js'
 
 const route=(a,b)=>routeInfo(['12345',a,b])
 test('board boundaries use edges, including reverse direction',()=>{
-  for(const [a,b,id] of [['ST','MYG',1],['BH','MYG',1],['MYG','BRC',2],['BRC','PIO',2],['BRC','BJW',2],['BJW','GER',3],['ANND','CBY',3],['PIO','GDA',4],['ANND','GDA',4],['PRTN','EKNR',4],['DB','CTD',4],['CTD','TDRD',4]]){
+  for(const [a,b,id] of [['ST','MYG',1],['BH','MYG',1],['MYG','BRC',2],['BRC','PIO',2],['BRC','BJW',2],['BJW','GER',3],['ANND','CBY',3],['PIO','GDA',4],['ANND','GDA',4],['PRTN','EKNR',4],['DB','CTD',4],['VDA','KTNA',3],['BRC','PRTN',4],['CTD','TDRD',4]]){
     assert.deepEqual(route(a,b),{direction:'DOWN',groups:['group-'+id]})
     assert.deepEqual(route(b,a),{direction:'UP',groups:['group-'+id]})
   }
 })
 test('through legs cover traversed boards and unknown routes never infer direction',()=>{
   assert.deepEqual(route('BH','ANND').groups,['group-1','group-2','group-3'])
-  assert.deepEqual(route('GDA','BRC').groups,['group-2','group-4'])
+  assert.deepEqual(route('GDA','BRC').groups,['group-4','group-2'])
   assert.deepEqual(route('XYZ','GDA'),{direction:'UNASSIGNED',groups:[]})
   for(const group of MONITORING_GROUPS)for(const path of group.paths)for(let i=1;i<path.length;i++)assert.deepEqual(route(path[i-1],path[i]).groups,[group.id])
 })
@@ -25,4 +25,24 @@ test('listed rake stays bound to dated station response',()=>{
   const events=stationEvents({station:{code:'BRC'},trains:[train]},'BRC')
   assert.equal([...events.values()][0].rake,'SLR A1 B1')
   assert.throws(()=>stationEvents({station:{code:'BH'},trains:[train]},'BRC'))
+})
+
+import {readFileSync} from 'node:fs'
+test('cross-direction service keeps board sequence without a single UP or DOWN flag',()=>{
+  for(const [a,b,id] of [['ANND','CYI',2],['ND','CYI',2],['ND','GDA',4]]){
+    const groups=['group-3','group-'+id]
+    assert.deepEqual(route(a,b),{direction:'UNASSIGNED',groups})
+    assert.deepEqual(route(b,a),{direction:'UNASSIGNED',groups:[...groups].reverse()})
+  }
+  assert.deepEqual(route('BH','PRTN'),{direction:'DOWN',groups:['group-1','group-2','group-4']})
+  assert.deepEqual(route('PRTN','BH'),{direction:'UP',groups:['group-4','group-2','group-1']})
+})
+test('every public leg has a board and no duplicate board membership',()=>{
+  const snapshot=JSON.parse(readFileSync(new URL('./docs/snapshot.json',import.meta.url)))
+  for(const leg of snapshot.legs){
+    const info=routeInfo(leg)
+    assert.ok(info.groups.length,leg[8])
+    assert.equal(info.groups.length,new Set(info.groups).size)
+    assert.deepEqual(route(leg[2],leg[1]).groups,[...info.groups].reverse())
+  }
 })

@@ -4,7 +4,7 @@ What the program does now, what comes next, and how other railway data will be a
 
 ## Where things stand (December 2026)
 
-**Supervisor pilot · 18 December 2026** — [Usage, coverage and limitations](SUPERVISOR.md). Board 1 now covers ST–MYG. Board 2 covers MYG–BRC and the PIO and BJW approaches. Three service colours, separate direction lists, on-demand event comparisons and listed formation are available. Maintenance blocks are deferred. No bunching alerts. Confirm the remaining route assignments before field acceptance.
+**Supervisor pilot · 19 December 2026** — [Usage, coverage and limitations](SUPERVISOR.md). Board 1 now covers ST–MYG. Board 2 covers MYG–BRC and the PIO and BJW approaches. Three service colours, separate direction lists, on-demand event comparisons and listed formation are available. Maintenance blocks are deferred. No bunching alerts. All 1,627 public timetable legs now have board assignments. Board 3 includes the Kathana branch. Board 4 includes BRC–PRTN. The 45 mixed-direction legs stay separate from UP and DOWN. Next, check intermediate timing coverage and conduct the target-PC trial.
 
 | Area | State |
 |---|---|
@@ -90,7 +90,7 @@ Start with the existing public dashboard. Phase 1D review continues in parallel.
 - [x] Check both maps, all four boards, totals, navigation, replay and offline report fallback. Test three screen sizes and four panel combinations.
 - [x] Check public snapshot provenance, local asset delivery and Windows startup on a separate runner. Retain the previous web revision for rollback.
 - [ ] Validate additional providers and measured speed if supported. Keep these features unavailable until verified.
-- [ ] Confirm remaining routes and run the office display trial on the target Windows PC before commissioning.
+- [ ] Review the through-route mappings and run the office display trial on the target Windows PC before commissioning.
 
 **Completion** — Every displayed value has a source or a reproducible calculation. Unsupported fields stay unavailable. An unattended deployment still requires the Phase 4 trial and applicable approval.
 

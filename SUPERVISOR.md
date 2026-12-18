@@ -6,10 +6,25 @@ Open **Supervisor view** above the station boards. Select Division or one board.
 |---|---|
 | 1 | ST–MYG |
 | 2 | MYG–BRC and the routes from BRC towards PIO and BJW |
-| 3 | BJW–GER and ANND–CBY. ANN remains unresolved. |
-| 4 | PIO–GDA, ANND–GDA, PRTN–DB–EKNR and DB–CTD–TDRD |
+| 3 | BJW–GER, ANND–CBY and VDA–BO–BCHN–KTNA. ANN remains unresolved. |
+| 4 | PIO–GDA, ANND–GDA, BRC–PRTN–DB–EKNR and DB–CTD–TDRD |
 
-The public snapshot does not include every terminal or passing station. Ordered paths follow timetable directions. A scheduled leg spanning multiple boards appears in each relevant list. For example, BRC–BH appears on Boards 1 and 2. The division counts that run once. The board list does not establish which controller currently has the train. Unmatched legs stay in Division. Of 1,627 public legs, 1,568 have a mapped direction and 438 span multiple boards. The other 59 have unassigned direction. Route mapping needs local acceptance.
+The public snapshot does not include every terminal or passing station. Ordered paths follow timetable directions. A scheduled leg spanning multiple boards appears in each relevant list. For example, BRC–BH appears on Boards 1 and 2. The division counts that run once. The board list does not establish which controller currently has the train. All 1,627 scheduled legs now have board coverage. 485 cross board boundaries. The Division total counts each service once.
+
+### Board and direction review · 19 December
+
+| Previously unassigned legs | Count | Boards in the stated direction |
+|---|---:|---|
+| VDA–BO–BCHN–KTNA and reverse | 6 | 3 |
+| BRC–PRTN and reverse | 6 | 4 |
+| BH–PRTN and reverse via MYG and VS | 2 | 1 → 2 → 4 |
+| ANND–CYI and reverse via BJW | 39 | 3 → 2 |
+| ND–CYI and reverse via ANND and BJW | 4 | 3 → 2 |
+| ND–GDA and reverse via the Anand route | 2 | 3 → 4 |
+
+The reverse journey reverses the board order. The Kathana and Pratapnagar assignments reflect the supervisor's instructions. The through routes use the intermediate locations on the public snapshot paths. These are route labels, not observed station passes. In particular, a boundary does not imply a stop.
+
+The last three rows contain 45 legs without a single direction. The division total includes them. Use **Direction unassigned** to see them separately. The header shows **Dir. unset** for the active subset. **No board** is a different count. No automatic direction change is inferred.
 
 ## Train colours
 
@@ -29,4 +44,4 @@ The dashboard is for supervisory information only. It does not establish track o
 
 ## Verification
 
-44 Node tests passed. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response is part of the public build. Windows packaging, field acceptance and continuous monitoring remain outstanding.
+48 Node tests passed. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response is part of the public build. Field acceptance and continuous monitoring remain outstanding.
