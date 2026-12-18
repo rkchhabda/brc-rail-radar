@@ -9,16 +9,16 @@ export const MAIN_SECTIONS = [
 const boards = [
   ['ST–MYG', ['ST URN KSE GTX SYN KIM KSB PAO AKV BH CVJ NIU VRE PLJ LKD MYG']],
   ['MYG–BRC–PIO–BJW', ['MYG ITA VRM MPR VS BRC', 'BRC BJW', 'BRC CYI PIO']],
-  ['BJW–GER · ANN–CBY · ANND–CBY', ['BJW RNO NDR VDA ADD VXD ANND UTD ND GTE MHD NEP KANJ GER',
-    'ANND VLYN KRYR AGAS BHAL PTD PNDR NTN TRP YVP SAY KLWD CBY']],
-  ['PIO–GDA · ANND–GDA · PRTN–DB–EKNR · DB–CTD–TDRD', [
+  ['BJW–GER · ANN–CBY · ANND–CBY · VDA–KTNA', ['BJW RNO NDR VDA ADD VXD ANND UTD ND GTE MHD NEP KANJ GER',
+    'ANND VLYN KRYR AGAS BHAL PTD PNDR NTN TRP YVP SAY KLWD CBY', 'VDA BO BCHN KTNA']],
+  ['PIO–GDA · ANND–GDA · BRC–PRTN–DB–EKNR · DB–CTD–TDRD', [
     'PIO SMLA CPN BKRL DRL KRSA GDA', 'ANND SNA BAJ UMH DK SVL TBA TUWA VKG GDA',
-    'PRTN KEP TWV DB', 'DB VRJ CDD GDWR EKNR', 'DB VAN AMLP SAK CCP JJW BDE JBU SSKL PAVI TJH PQT CTD PLRD MTSI TDRD']]
+    'PRTN KEP TWV DB', 'DB VRJ CDD GDWR EKNR', 'DB VAN AMLP SAK CCP JJW BDE JBU SSKL PAVI TJH PQT CTD PLRD MTSI TDRD', 'BRC PRTN']]
 ]
 export const MONITORING_GROUPS = boards.map(([description,lines],i)=>{
   const paths=lines.map(line=>line.split(' '))
   return {id:'group-'+(i+1),name:'Board '+(i+1),description,paths,
-    stations:[...new Set(paths.flat())],unresolved:[[],[],['ANN'],['EKNR','TDRD']][i]}
+    stations:[...new Set(paths.flat())],unresolved:[[],[],['ANN'],['EKNR','TDRD', 'BRC PRTN']][i]}
 })
 
 // Only follow contiguous segments on a known alignment. Do not join
@@ -26,7 +26,7 @@ export const MONITORING_GROUPS = boards.map(([description,lines],i)=>{
 const [south,centre,north,east]=MONITORING_GROUPS.map(g=>g.paths)
 const alignments=[
   [south[0],centre[0],centre[1],north[0]], [south[0],centre[0],centre[2],east[0]],
-  [north[1]], [east[1]], [east[2],east[3]], [east[2],east[4]]
+  [north[1]], [north[2]], [east[1]], [east[5],east[2],east[3]], [east[5],east[2],east[4]]
 ]
 const routes=new Map()
 for(const chain of alignments){
@@ -38,9 +38,25 @@ for(const chain of alignments){
   for(let i=0;i<codes.length;i++) for(let j=i+1;j<codes.length;j++){
     const groups=[...new Set(edge.slice(i,j))]
     routes.set(codes[i]+'/'+codes[j],{direction:'DOWN',groups})
-    routes.set(codes[j]+'/'+codes[i],{direction:'UP',groups})
+    routes.set(codes[j]+'/'+codes[i],{direction:'UP',groups:[...groups].reverse()})
   }
 }
+// The public BH–PRTN polyline passes MYG and VS, bypassing BRC.
+// This labels the traversed boards, never the current handover point.
+routes.set('BH/PRTN',{direction:'DOWN',groups:['group-1','group-2','group-4']})
+routes.set('PRTN/BH',{direction:'UP',groups:['group-4','group-2','group-1']})
+
+// These public timetable legs join routes with different directions.
+// Keep the ordered board sequence without inferring one direction for the leg.
+for(const [a,b,first,second] of [
+  ['ANND','CYI','group-3','group-2'],
+  ['ND','CYI','group-3','group-2'],
+  ['ND','GDA','group-3','group-4']
+]){
+  routes.set(a+'/'+b,{direction:'UNASSIGNED',groups:[first,second]})
+  routes.set(b+'/'+a,{direction:'UNASSIGNED',groups:[second,first]})
+}
+
 export function routeInfo(leg){
   return routes.get(leg[1]+'/'+leg[2]) || {direction:'UNASSIGNED',groups:[]}
 }

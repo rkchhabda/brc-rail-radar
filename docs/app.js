@@ -1,7 +1,7 @@
 import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, durationMatch, performanceSummary, checkedDistances, performanceFor, averageKmh } from './sim.js?v=super1'
 import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=super1'
 import { LiveDataManager } from './live-manager.js?v=super1'
-import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, classes, trainClass } from './network-config.js?v=super2'
+import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, classes, trainClass } from './network-config.js?v=boards2'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -615,7 +615,7 @@ function renderInfo() {
       <p><span class="tag" style="background:${colorOf(t.category)};color:#08131b">${esc(t.category || 'Category n/a')}</span>
       ${srcs.has(0) ? '<span class="tag wtt">Public timetable</span>' : ''}${srcs.has(1) ? '<span class="tag fb">Public timetable fallback</span>' : ''}</p>
       <dl><dt>Status</dt><dd>${esc(status)}</dd>
-      ${r ? `<dt>Direction</dt><dd>${esc(r.leg[1])} → ${esc(r.leg[2])} (${esc(r.leg[9])})</dd><dt>Running days</dt><dd>${esc(r.leg[10])} · run day ${DAYS[weekday(r.originDay)]}</dd><dt>Evidence</dt><dd>${esc(r.leg[11])}</dd>` : ''}
+      ${r ? `<dt>Boards</dt><dd>${groupText(routeInfo(r.leg).groups)}</dd><dt>Direction</dt><dd>${directionOfLeg(r.leg)==='UNASSIGNED'?'Unassigned':directionOfLeg(r.leg)} · ${esc(r.leg[1])} → ${esc(r.leg[2])} (${esc(r.leg[9])})</dd><dt>Running days</dt><dd>${esc(r.leg[10])} · run day ${DAYS[weekday(r.originDay)]}</dd><dt>Evidence</dt><dd>${esc(r.leg[11])}</dd>` : ''}
       ${t.wtt_days ? `<dt>Running days</dt><dd>${esc(t.wtt_days)}</dd>` : ''}${t.load ? `<dt>Load</dt><dd>${esc(t.load)}</dd>` : ''}
       <dt>Listed composition</dt><dd>${esc(composition(n,liveEntry(n).day))}</dd>
       ${t.speed ? `<dt>Max speed</dt><dd>${esc(t.speed)}</dd>` : ''}${t.category_source ? `<dt>Category from</dt><dd>${esc(t.category_source)}</dd>` : ''}</dl>
@@ -876,6 +876,7 @@ function updateManagementAndDashboard() {
   $('kpi-active').textContent = active.size
   $('kpi-up').textContent = counts.up
   $('kpi-down').textContent = counts.down
+  $('kpi-unknown').textContent = active.size-counts.up-counts.down
   $('kpi-right').textContent = counts.right
   $('kpi-late10').textContent = counts['late-10']
   $('kpi-late30').textContent = counts['late-30']
@@ -928,7 +929,7 @@ function updateManagementAndDashboard() {
   const table = document.createElement('tbody')
   table.append(fragment)
   if (body.innerHTML !== table.innerHTML) body.replaceChildren(...table.children)
-  $('unassigned').textContent = 'Unassigned ' + (divisionNumbers.size - assigned.size)
+  $('unassigned').textContent = 'No board ' + (divisionNumbers.size - assigned.size)
   const lastStamp = Math.max(0, ...[...divisionNumbers].map(n => currentReport(n)?.stamp || 0))
   const stale = [...divisionNumbers].filter(n => currentReport(n)?.old).length
   $('coverage').textContent = `Reports ${valid}/${divisionNumbers.size} · stale ${stale} · multi-board ${divisionLegs.filter(l=>routeInfo(l).groups.length>1).length}`
@@ -1041,10 +1042,10 @@ function drawBoard() {
 }
 
 
-const groupLabel=id=>id==='other'?'Unassigned':id?'Board '+id.slice(-1):'Division'
+const groupLabel=id=>id==='other'?'No board':id?'Board '+id.slice(-1):'Division'
 const groupIds=['',...MONITORING_GROUPS.map(g=>g.id),'other']
 const groupsOf=leg=>routeInfo(leg).groups
-const groupText=ids=>ids.map(groupLabel).join(' / ')||'Unassigned'
+const groupText=ids=>ids.map(groupLabel).join(' → ')||'Unassigned'
 const minutesText=s=>s==null?'—':String(Math.round(s/6)/10)
 function perfItems() {
   const {day,tod}=istParts(simNow())
@@ -1233,7 +1234,7 @@ function renderSupervisor(){
     const [color,label]=classes[cls]
     const body=`<tr><td><button data-sel="${esc(key)}" style="background:${color}" title="${esc(label)}">${esc(n)}</button>
       <small>${esc(data.trains[n]?.name||label)}</small></td>
-      <td>${esc(l[1])} → ${esc(l[2])}<small>${hms(l[3]).slice(0,5)}–${hms(l[4]).slice(0,5)} · ${groups.length?'B'+groups.map(g=>g.slice(-1)).join('/'): 'Unassigned'}</small></td>
+      <td>${esc(l[1])} → ${esc(l[2])}<small>${hms(l[3]).slice(0,5)}–${hms(l[4]).slice(0,5)} · ${groups.length?'B'+groups.map(g=>g.slice(-1)).join(' → B'): 'Unassigned'}</small></td>
       <td>${event?esc(event.code)+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr'):esc(reason)}
       ${report?'<small>Updated '+format(report.stamp)+'</small>':''}</td>
       <td>${format(scheduled)}</td><td>${format(event?.at)}</td><td>${signed}</td>

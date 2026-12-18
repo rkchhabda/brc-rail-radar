@@ -14,6 +14,7 @@
     <div class="kpi"><span id="kpi-active">–</span><small>Active scheduled</small></div>
     <div class="kpi"><span id="kpi-up">–</span><small>UP</small></div>
     <div class="kpi"><span id="kpi-down">–</span><small>DOWN</small></div>
+    <div class="kpi grey" title="Active trains with no single assigned direction"><span id="kpi-unknown">–</span><small>Dir. unset</small></div>
     <div class="kpi right"><span id="kpi-right">–</span><small>Right time</small></div>
     <div class="kpi late10"><span id="kpi-late10">–</span><small>1–10 min</small></div>
     <div class="kpi late30"><span id="kpi-late30">–</span><small>&gt;10–30 min</small></div>
@@ -38,7 +39,7 @@
       <select id="section"></select>
     </label>
     <label>UP / DOWN
-      <select id="direction"><option value="">All directions</option><option value="UP">UP</option><option value="DOWN">DOWN</option><option value="UNASSIGNED">Unassigned</option></select>
+      <select id="direction"><option value="">All directions</option><option value="UP">UP</option><option value="DOWN">DOWN</option><option value="UNASSIGNED">Direction unassigned</option></select>
     </label>
     <label>Train category
       <select id="category"><option value="">All categories</option></select>
@@ -110,7 +111,7 @@
 <dialog id="supervisor" aria-label="Supervisor view">
   <div class="su-head"><strong>Supervisor view</strong><span id="su-clock"></span><button id="su-close">Back to map</button></div>
   <div class="su-head"><div id="su-tabs"></div>
-    <select id="su-dir" aria-label="Train direction"><option value="">All directions</option><option>UP</option><option>DOWN</option><option value="UNASSIGNED">Unassigned</option></select>
+    <select id="su-dir" aria-label="Train direction"><option value="">All directions</option><option>UP</option><option>DOWN</option><option value="UNASSIGNED">Direction unassigned</option></select>
     <select id="su-class" aria-label="Service group"><option value="">All services</option></select>
   </div>
   <div class="su-head"><span id="su-coverage"></span><span id="su-key"></span></div>
