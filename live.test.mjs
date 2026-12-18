@@ -63,3 +63,18 @@ test('HTTP errors become readable messages', async () => {
   await assert.rejects(requestLive('00001', day, async () => ({ ok: false, status: 503 }), now), /HTTP 503/)
   await assert.rejects(requestLive('ABC', day, async () => ({}), now + 10000), /Invalid train number/)
 })
+
+test('timeout does not populate the live cache',async()=>{
+  _resetForTests()
+  const abort=async()=>{throw new DOMException('Timed out','TimeoutError')}
+  await assert.rejects(requestLive('00001',day,abort,now),{name:'TimeoutError'})
+  const retry=await requestLive('00001',day,async()=>({ok:true,json:async()=>fixture()}),now+4000)
+  assert.equal(retry.cached,false)
+})
+test('neither zero nor a missing undocumented speed is a measured speed',()=>{
+  for(const value of [undefined,0,88]){
+    const report=readLive(fixture({speed:value}), '00001',day,now)
+    assert.equal(report.speed,undefined)
+    assert.equal(report.currentSpeed,undefined)
+  }
+})

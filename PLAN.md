@@ -84,10 +84,13 @@ Start with the existing public dashboard. Phase 1D review continues in parallel.
 
 ### 1E.5 — Acceptance and release
 
-- [ ] Unit tests cover real zero versus missing speed, stale data, units, reused train numbers, repeated stations, midnight, cancellations, ETA-only responses, timeouts and HTTP 429. Confirm that 15 km in 600 seconds gives 90 km/h AVG and a delay change from +12 to +5 gives seven minutes recovered.
-- [ ] Browser tests cover station → train → station, provider switching, all four sections, TOTAL, both maps, label modes, replay isolation and offline fallback. Check that no unattended report requests occur.
-- [ ] Verify at 1366×768, 1920×1080 and 4K. Check label overlap and readability with both panels expanded and collapsed. Confirm the timetable remains usable when reports fail.
-- [ ] Record results and unresolved fields in `PHASE_1E_REPORT.md`. Verify public build provenance and exclude private sources. Test the Windows build separately. Retain the previous working version for rollback.
+**Public pilot tested 18 December 2026** — [Results, reproduction steps and remaining acceptance checks](PHASE_1E_REPORT.md).
+
+- [x] Test data matching, average speed, recovery, stale and unavailable data, request failure and rate limiting.
+- [x] Check both maps, all four boards, totals, navigation, replay and offline report fallback. Test three screen sizes and four panel combinations.
+- [x] Check public snapshot provenance, local asset delivery and Windows startup on a separate runner. Retain the previous web revision for rollback.
+- [ ] Validate additional providers and measured speed if supported. Keep these features unavailable until verified.
+- [ ] Confirm remaining routes and run the office display trial on the target Windows PC before commissioning.
 
 **Completion** — Every displayed value has a source or a reproducible calculation. Unsupported fields stay unavailable. An unattended deployment still requires the Phase 4 trial and applicable approval.
 

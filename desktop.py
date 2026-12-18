@@ -30,12 +30,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 APP = "BRC Rail Radar"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 DATA = Path(os.environ.get("BRC_DATA_DIR", Path(os.environ.get("LOCALAPPDATA", Path.home())) / "BRC-Rail-Radar"))
 FEEDS = DATA / "feeds"
 STATIC = {"/": ("app.html", "text/html"), "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript"),
-          "/sim.js": ("sim.js", "text/javascript"), "/live.js": ("live.js", "text/javascript")}
+          "/sim.js": ("sim.js", "text/javascript"), "/live.js": ("live.js", "text/javascript"),
+          "/live-manager.js": ("live-manager.js", "text/javascript"), "/network-config.js": ("network-config.js", "text/javascript")}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://lokox.devh.in; "
        "img-src data:; frame-ancestors 'none'; base-uri 'none'")
 SCR_KEY = os.environ.get("BRC_SCR_REGKEY", r"Control Panel\Desktop")  # override only for tests
