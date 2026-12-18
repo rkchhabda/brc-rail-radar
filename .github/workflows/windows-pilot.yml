@@ -1,0 +1,38 @@
+name: Windows public pilot
+on:
+  push:
+    branches: [pilot/windows-1e5]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "pyinstaller>=6.12,<7" playwright
+      - run: python public_windows.py
+      - name: Smoke test the executable
+        shell: pwsh
+        run: |
+          $env:BRC_DATA_DIR = Join-Path $env:RUNNER_TEMP 'public-smoke'
+          $exe = Start-Process ..\public-release\BRCRailRadar.exe -ArgumentList '--serve','--port','8765' -PassThru
+          try {
+            Start-Sleep -Seconds 10
+            $health = Invoke-RestMethod http://127.0.0.1:8765/api/health
+            if ($health.legs -ne 1627) { throw 'Missing bundled timetable' }
+            python -c "from playwright.sync_api import sync_playwright; w=sync_playwright().start(); b=w.chromium.launch(channel='msedge'); p=b.new_page(); p.goto('http://127.0.0.1:8765/'); p.wait_for_selector('#pins g'); p.click('#open-supervisor'); p.wait_for_selector('#su-tabs button'); b.close(); w.stop()"
+            if ($LASTEXITCODE) { throw 'UI smoke test failed' }
+          } finally { Stop-Process -Id $exe.Id -ErrorAction SilentlyContinue }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BRC-Rail-Radar-public-Windows
+          path: |
+            ../public-release/BRCRailRadar.exe
+            ../public-release/SHA256.txt
+          if-no-files-found: error

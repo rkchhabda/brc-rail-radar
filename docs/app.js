@@ -247,7 +247,9 @@ function frame(force) {
     if (status === 'cancelled' || (filter && filter !== status)) runs.delete(n)
   }
   const speedMode = $('speed-label').value
-  const placed = []
+  const step=28*LABEL, available=mapWidth()-8
+  const lanes=Array.from({length:Math.max(1,Math.floor((H-110)/step))},
+    (_,i)=>({y:64+i*step,gaps:[[4,available+4]]}))
   const items = []
   for (const [n, r] of runs) {
     const m = measures[r.leg[8]]
@@ -279,20 +281,10 @@ function frame(force) {
   items.sort((a, b) => a.y - b.y || a.x - b.x)
   for (const it of items) {
     let g = markers.get(it.n) || marker(it.n, it.r.leg)
-    // Label above the true position; push away from labels already placed.
-    let oy = -24 * LABEL
-    for (let tries = 0; tries < 6; tries++) {
-      const by = it.y + oy
-      if (!placed.some(b => Math.abs(b.x - it.x) < (speedMode ? 194 : 86) * LABEL && Math.abs(b.y - by) < 25 * LABEL)) break
-      oy = (tries % 2 ? -24 - 26 * ((tries + 1) / 2 | 0) : 24 + 26 * (tries / 2 | 0)) * LABEL
-    }
-    placed.push({ x: it.x, y: it.y + oy })
     g.setAttribute('transform', `translate(${it.x.toFixed(1)} ${it.y.toFixed(1)})`)
-    g.children[0].setAttribute('y2', oy + (oy < 0 ? 12 : -12) * LABEL)
     const arrow = g.children[1]
     arrow.setAttribute('transform', `rotate(${(it.angle * 180 / Math.PI).toFixed(1)})`)
     arrow.style.display = it.r.halted ? 'none' : ''
-    g.children[2].setAttribute('transform', `translate(0 ${oy}) scale(${LABEL})`)
     const rect = g.children[2].children[0]
     const labelText = g.children[2].children[1]
     const labelMode = $('label-mode')?.value || 'delay'
@@ -300,7 +292,7 @@ function frame(force) {
     const status = reportStatus(it.n)
     const delay = report?.latest?.delay
     const delayText = status === 'no-report' ? '--' : status === 'cancelled' ? 'CAN' : Number.isFinite(delay) ? (delay > 0 ? '+' + delay + 'm' : delay < 0 ? Math.abs(delay) + 'm early' : 'RT') : '--'
-    const event = report?.latest
+    const event = report?.old ? null : report?.latest
     const row = event && report.rows.find(r => r.code === event.code && (r.arr === event.at || r.dep === event.at))
     const planned = event?.event === 'departed' ? row?.schDep : row?.schArr
     const timing = event ? (event.code + ' TT ' + (planned ? fmtTime(planned).slice(0,5) : '—') + ' ACT ' + fmtTime(event.at).slice(0,5)) : 'No report'
@@ -313,6 +305,37 @@ function frame(force) {
       rect.setAttribute('width', width)
       rect.setAttribute('x', -width / 2)
     }
+    // Measure each label and reserve a free span on the nearest usable row.
+    // The arrow stays at its projected position even when the label moves.
+    const w=Number(rect.getAttribute('width'))*LABEL
+    let ox=0, oy=-24*LABEL, best=Infinity, choice
+    if(it.x>=0 && it.x<=available+8 && it.y>=0 && it.y<=H){
+      for(const lane of lanes){
+        const delta=lane.y-it.y
+        const cost=delta*delta+(Math.abs(delta)<19*LABEL?2500:0)
+        if(cost>=best) continue
+        for(const gap of lane.gaps){
+          if(gap[1]-gap[0]<w) continue
+          const x=Math.min(gap[1]-w/2,Math.max(gap[0]+w/2,it.x))
+          const score=cost+(x-it.x)**2
+          if(score<best){
+            best=score
+            choice={lane,gap,x}
+            ox=x-it.x
+            oy=delta
+          }
+        }
+      }
+    }
+    if(choice){
+      const {lane,gap,x}=choice
+      lane.gaps.splice(lane.gaps.indexOf(gap),1,
+        ...[[gap[0],x-w/2-5],[x+w/2+5,gap[1]]].filter(([l,r])=>r-l>=60*LABEL))
+    }
+    const edge=Math.min(1,w/2/Math.abs(ox),12*LABEL/Math.abs(oy))
+    g.children[0].setAttribute('x2',ox*(1-edge))
+    g.children[0].setAttribute('y2',oy*(1-edge))
+    g.children[2].setAttribute('transform',`translate(${ox} ${oy}) scale(${LABEL})`)
     const tip = g.querySelector('title')
     const description = title + (extra ? extra + ' km/h' : '')
     if (tip.textContent !== description) tip.textContent = description
