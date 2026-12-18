@@ -1,7 +1,7 @@
 import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, durationMatch, performanceSummary, checkedDistances, performanceFor, averageKmh } from './sim.js?v=super1'
 import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=super1'
 import { LiveDataManager } from './live-manager.js?v=super1'
-import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, classes, trainClass } from './network-config.js?v=boards3'
+import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, itinerary, lineType, runningInfo, classes, trainClass } from './network-config.js?v=lines1'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -35,7 +35,13 @@ const liveManager = new LiveDataManager()
 const simNow = () => live ? Date.now() : base + (paused ? 0 : (performance.now() - epoch) * rate)
 const setSim = ms => { base = ms; epoch = performance.now(); live = false }
 
-const directionOfLeg=leg=>routeInfo(leg).direction
+function runInfo(leg,day=runs.get(leg[0])?.originDay){
+  const entry=live && day!=null && liveReports.get(reportKey(leg[0],day,PROVIDER,leg[13]))
+  return runningInfo(leg,entry?.report)
+}
+const directionOfLeg=leg=>runInfo(leg).direction
+const lineLabel=info=>info.line+' line'+(info.atCode?' · last report '+info.atCode:'')
+
 // ---------------------------------------------------------------- geometry
 function geoProjection() {
   const codes = Object.keys(data.stations)
@@ -54,13 +60,12 @@ function schematicLayout() {
   const anchors = Object.fromEntries(codes.map(c => [c, pos[c].map(v => v * 5)]))
   for (const c of codes) pos[c] = [...anchors[c]]
   const adj = new Map(codes.map(c => [c, new Set()]))
-  for (const leg of legs) {
-    const a = leg[1], b = leg[2]
-    if (adj.has(a) && adj.has(b)) { adj.get(a).add(b); adj.get(b).add(a) }
-  }
   for (const key of Object.keys(data.paths)) {
-    const [a, b] = key.split('-')
-    if (adj.has(a) && adj.has(b)) { adj.get(a).add(b); adj.get(b).add(a) }
+    const route=itinerary(...key.split('-')).filter(c=>adj.has(c))
+    for(let i=1;i<route.length;i++){
+      adj.get(route[i-1]).add(route[i])
+      adj.get(route[i]).add(route[i-1])
+    }
   }
   const edges = []
   const seen = new Set()
@@ -116,7 +121,11 @@ function buildGeometry() {
     project = null
     for (const k of Object.keys(data.paths)) {
       const [a, b] = k.split('-')
-      if (pos[a] && pos[b]) measures[k] = measure([pos[a], pos[b]])
+      if (!pos[a] || !pos[b]) continue
+      const codes=itinerary(a,b).filter(c=>pos[c])
+      const m=measures[k]=measure(codes.map(c=>pos[c]))
+      m.codes=codes
+      m.types=codes.slice(1).map((c,i)=>lineType(['',codes[i],c]))
     }
     measures.__pos = pos
   }
@@ -137,7 +146,7 @@ function filterLegs() {
     if (!fb && l[7] !== 0) return false
     if (!measures[l[8]] || !data.stations[l[1]] || !data.stations[l[2]] || l[4] <= l[3]) return false
     if (category && trainClass(data.trains[l[0]]) !== category) return false
-    if (direction && directionOfLeg(l) !== direction) return false
+    if (direction && lineType(l)!=='Mixed' && routeInfo(l).direction !== direction) return false
     if (!sec) return true
     if (sec === '__main_lines') return MAIN_SECTIONS.includes(l[9])
     if (sec === '__branch_lines') return l[9] === 'Branch lines'
@@ -157,16 +166,25 @@ function drawStatic() {
     el('path', { d }, $('rails'))
   }
   const keys = new Set(visible.map(l => l[8]))
+  const drawn=new Set(), via=new Set()
   for (const k of keys) {
     const m = measures[k]
     if (mode === 'schematic') {
-      // two direction lanes
-      const [p, q] = [m.pts[0], m.pts[m.pts.length - 1]], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1
-      const nx = -(q[1] - p[1]) / len * 4, ny = (q[0] - p[0]) / len * 4
-      for (const s of [1, -1]) el('path', { class: 'lane', d: `M${p[0] + nx * s},${p[1] + ny * s}L${q[0] + nx * s},${q[1] + ny * s}` }, $('tracks'))
+      m.codes.forEach(c=>via.add(c))
+      for(let i=0;i<m.types.length;i++){
+        const edge=m.codes.slice(i,i+2).sort().join('-')
+        if(drawn.has(edge)) continue
+        drawn.add(edge)
+        const p=m.pts[i], q=m.pts[i+1], len=Math.hypot(q[0]-p[0],q[1]-p[1])||1
+        const nx=-(q[1]-p[1])/len*4, ny=(q[0]-p[0])/len*4
+        for(const side of m.types[i]==='Double'?[1,-1]:[0]){
+          el('path',{class:side?'lane':'single','data-edge':edge,'data-line':m.types[i],
+            d:`M${p[0]+nx*side},${p[1]+ny*side}L${q[0]+nx*side},${q[1]+ny*side}`},$('tracks'))
+        }
+      }
     } else el('path', { d: 'M' + m.pts.map(p => p.map(v => v.toFixed(1)).join(',')).join('L') }, $('tracks'))
   }
-  const codes = new Set(visible.flatMap(l => [l[1], l[2]]))
+  const codes = new Set([...via,...visible.flatMap(l => [l[1], l[2]])])
   for (const c of codes) {
     const g = el('g', { class: MAJOR.has(c) ? 'major' : 'minor', 'data-code': c }, $('pins'))
     el('circle', { r: MAJOR.has(c) ? 6 : 4 }, g)
@@ -177,7 +195,7 @@ function drawStatic() {
   }
   $('note').textContent = mode === 'geo'
     ? `${codes.size} stations · ${keys.size} mapped links · positions interpolated between scheduled timing points only`
-    : `Schematic: ST–BRC–ADI and BRC–GDA spines, with branch stations and branch-line paths retained around Vadodara.`
+    : `Double line · UP/DOWN by route   |   Single line · even UP, odd DOWN   |   Scheduled positions are estimated`
   if (!codes.size) $('note').textContent = 'No matching routes. Clear filters or choose All Sections.'
   if (!fitted) fit()
   else place()
@@ -244,6 +262,7 @@ function frame(force) {
   const filter = $('punctuality').value
   const movement = $('movement-mode').value
   for (const [n,r] of runs) {
+    if($('direction').value && directionOfLeg(r.leg)!==$('direction').value){runs.delete(n);continue}
     const status = reportStatus(n)
     if (status === 'cancelled' || (filter && filter !== status)) runs.delete(n)
   }
@@ -256,7 +275,7 @@ function frame(force) {
     const m = measures[r.leg[8]]
     if (!m) continue
     const reversed = [r.leg[1], r.leg[2]].sort()[0] !== r.leg[1]
-    let p = along(m, r.f, reversed)
+    let fraction=r.f, p = along(m, fraction, reversed)
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.angle)) continue
     if (movement === 'reported') continue
     if (movement === 'report-assisted') {
@@ -267,14 +286,16 @@ function frame(force) {
         const event = report.latest
         if (event.code === r.leg[1] && event.event === 'departed' && ms >= event.at) {
           const f = Math.min(1, (ms - event.at) / (1000 * (r.leg[4] - r.leg[3])))
-          p = along(m, f, reversed)
+          fraction=f; p = along(m, f, reversed)
         }
       }
     }
     let [x, y] = toScreen([p.x, p.y])
     if (mode === 'schematic') {
-      // lane offset: perpendicular to direction of travel
-      const off = 6 * zoom / Math.max(zoom, 1)
+      const target=(reversed?1-fraction:fraction)*m.len
+      const end=m.cum.findIndex(d=>d>target)
+      const index=end<0?m.types.length-1:end-1
+      const off=m.types[index]==='Double'?4*zoom:0
       x += Math.cos(p.angle + Math.PI / 2) * off; y += Math.sin(p.angle + Math.PI / 2) * off
     }
     items.push({ n, r, x, y, angle: p.angle })
@@ -615,7 +636,7 @@ function renderInfo() {
       <p><span class="tag" style="background:${colorOf(t.category)};color:#08131b">${esc(t.category || 'Category n/a')}</span>
       ${srcs.has(0) ? '<span class="tag wtt">Public timetable</span>' : ''}${srcs.has(1) ? '<span class="tag fb">Public timetable fallback</span>' : ''}</p>
       <dl><dt>Status</dt><dd>${esc(status)}</dd>
-      ${r ? `<dt>Boards</dt><dd>${groupText(routeInfo(r.leg).groups)}</dd><dt>Direction</dt><dd>${directionOfLeg(r.leg)==='UNASSIGNED'?'Unassigned':directionOfLeg(r.leg)} · ${esc(r.leg[1])} → ${esc(r.leg[2])} (${esc(r.leg[9])})</dd><dt>Running days</dt><dd>${esc(r.leg[10])} · run day ${DAYS[weekday(r.originDay)]}</dd><dt>Evidence</dt><dd>${esc(r.leg[11])}</dd>` : ''}
+      ${r ? `<dt>Boards</dt><dd>${groupText(routeInfo(r.leg).groups)}</dd><dt>Track</dt><dd>${lineLabel(runInfo(r.leg))}</dd><dt>Direction</dt><dd>${directionOfLeg(r.leg)==='UNASSIGNED'?'Unassigned':directionOfLeg(r.leg)} · ${esc(r.leg[1])} → ${esc(r.leg[2])} (${esc(r.leg[9])})</dd><dt>Running days</dt><dd>${esc(r.leg[10])} · run day ${DAYS[weekday(r.originDay)]}</dd><dt>Evidence</dt><dd>${esc(r.leg[11])}</dd>` : ''}
       ${t.wtt_days ? `<dt>Running days</dt><dd>${esc(t.wtt_days)}</dd>` : ''}${t.load ? `<dt>Load</dt><dd>${esc(t.load)}</dd>` : ''}
       <dt>Listed composition</dt><dd>${esc(composition(n,liveEntry(n).day))}</dd>
       ${t.speed ? `<dt>Max speed</dt><dd>${esc(t.speed)}</dd>` : ''}${t.category_source ? `<dt>Category from</dt><dd>${esc(t.category_source)}</dd>` : ''}</dl>
@@ -937,7 +958,7 @@ function updateManagementAndDashboard() {
     'Last reported · ' + $('reported').childElementCount + ' mapped. Check a train report or select Scheduled.'
   else if ($('movement-mode').value === 'report-assisted') $('note').textContent =
     'Report assisted · matching departures only, otherwise scheduled. Diamonds show last reports.'
-  else if (pins.size) $('note').textContent = `${pins.size} stations · ${mode === 'geo' ? 'Geographical' : 'Schematic'} · scheduled movement`
+  else if (pins.size) $('note').textContent = `${pins.size} stations · ${mode === 'geo' ? 'Geographical' : 'Double by route · Single even UP / odd DOWN'} · scheduled`
   $('right-percent').textContent = `RT% ${valid ? ((divisionBucket.right / valid) * 100).toFixed(1) + '%' : '—'}`
   if ($('last-report')) $('last-report').textContent = `Last update ${lastStamp ? fmtTime(lastStamp) : '—'} IST`
 }
@@ -1203,7 +1224,8 @@ function renderSupervisor(){
   for(const l of legs){
     const run=legState(l,day,tod)
     if(!run) continue
-    const {direction,groups}=routeInfo(l)
+    const info=runInfo(l,run.originDay)
+    const {direction,groups}=info
     const n=l[0], cls=trainClass(data.trains[n])
     if((dir && dir!==direction) || (kind && cls!==kind) || (selectedBoard && !groups.includes(selectedBoard))) continue
     const day0=run.originDay, key=reportKey(n,day0,PROVIDER,l[13])
@@ -1234,7 +1256,7 @@ function renderSupervisor(){
     const [color,label]=classes[cls]
     const body=`<tr><td><button data-sel="${esc(key)}" style="background:${color}" title="${esc(label)}">${esc(n)}</button>
       <small>${esc(data.trains[n]?.name||label)}</small></td>
-      <td>${esc(l[1])} → ${esc(l[2])}<small>${hms(l[3]).slice(0,5)}–${hms(l[4]).slice(0,5)} · ${groupText(groups)}</small></td>
+      <td>${esc(l[1])} → ${esc(l[2])}<small>${hms(l[3]).slice(0,5)}–${hms(l[4]).slice(0,5)} · ${groupText(groups)}</small><small>${lineLabel(info)}</small></td>
       <td>${event?esc(event.code)+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr'):esc(reason)}
       ${report?'<small>Updated '+format(report.stamp)+'</small>':''}</td>
       <td>${format(scheduled)}</td><td>${format(event?.at)}</td><td>${signed}</td>

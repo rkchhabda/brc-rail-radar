@@ -1,19 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {trainClass,routeInfo,MONITORING_GROUPS} from './network-config.js'
+import {trainClass,runningInfo,itinerary,lineType,singleDirection,routeInfo,MONITORING_GROUPS} from './network-config.js'
 import {stationEvents} from './live.js'
 
 const route=(a,b)=>routeInfo(['12345',a,b])
 test('board boundaries use edges, including reverse direction',()=>{
   for(const [a,b,id] of [['ST','MYG',1],['BH','MYG',1],['MYG','BRC',2],['BRC','PIO',2],['BRC','BJW',2],['BJW','GER',3],['ANND','CBY',3],['PIO','GDA',4],['ANND','GDA',4],['PRTN','EKNR',4],['DB','CTD',4],['VDA','KTNA',3],['VS','PRTN',4],['VS','BRC',2],['BH','DGFJ',1],['ND','MDSA',3],['MYG','DB',4],['CTD','TDRD',4]]){
     assert.deepEqual(route(a,b),{direction:'DOWN',groups:['group-'+id]})
-    assert.deepEqual(route(b,a),{direction:'UP',groups:['group-'+id]})
+    assert.deepEqual(routeInfo(['01234',b,a]),{direction:'UP',groups:['group-'+id]})
   }
 })
 test('Pratapnagar services cross at VS and Vadtal belongs to GER',()=>{
-  assert.deepEqual(route('BRC','PRTN'),{direction:'DOWN',groups:['group-2','group-4']})
-  assert.deepEqual(route('PRTN','BRC'),{direction:'UP',groups:['group-4','group-2']})
-  for(const [a,b] of [['BJW','CYI'],['CYI','BJW']]) assert.deepEqual(route(a,b),{direction:'UNASSIGNED',groups:['group-2']})
+  assert.deepEqual(route('BRC','PRTN'),{direction:'UNASSIGNED',groups:['group-2','group-4']})
+  assert.deepEqual(route('PRTN','BRC'),{direction:'UNASSIGNED',groups:['group-4','group-2']})
+  for(const [a,b] of [['BJW','CYI'],['CYI','BJW']]) assert.deepEqual(route(a,b),{direction:'DOWN',groups:['group-2']})
   for(const [a,b] of [['KBRV','VTL'],['VTL','KBRV']]) assert.deepEqual(route(a,b).groups,['group-3'])
 })
 test('through legs cover traversed boards and unknown routes never infer direction',()=>{
@@ -44,8 +44,8 @@ test('cross-direction service keeps board sequence without a single UP or DOWN f
     assert.deepEqual(route(a,b),{direction:'UNASSIGNED',groups})
     assert.deepEqual(route(b,a),{direction:'UNASSIGNED',groups:[...groups].reverse()})
   }
-  assert.deepEqual(route('BH','PRTN'),{direction:'DOWN',groups:['group-1','group-2','group-4']})
-  assert.deepEqual(route('PRTN','BH'),{direction:'UP',groups:['group-4','group-2','group-1']})
+  assert.deepEqual(route('BH','PRTN'),{direction:'UNASSIGNED',groups:['group-1','group-2','group-4']})
+  assert.deepEqual(route('PRTN','BH'),{direction:'UNASSIGNED',groups:['group-4','group-2','group-1']})
 })
 test('every public leg has a board and no duplicate board membership',()=>{
   const snapshot=JSON.parse(readFileSync(new URL('./docs/snapshot.json',import.meta.url)))
@@ -54,5 +54,41 @@ test('every public leg has a board and no duplicate board membership',()=>{
     assert.ok(info.groups.length,leg[8])
     assert.equal(info.groups.length,new Set(info.groups).size)
     assert.deepEqual(route(leg[2],leg[1]).groups,[...info.groups].reverse())
+  }
+})
+
+test('double lines use route against conflicting train number parity',()=>{
+  for(const [a,b] of [['ST','GER'],['BRC','GDA'],['ANND','GDA'],['VS','BRC']]){
+    assert.equal(lineType(['',a,b]),'Double')
+    assert.equal(routeInfo(['00002',a,b]).direction,'DOWN')
+    assert.equal(routeInfo(['00001',b,a]).direction,'UP')
+  }
+})
+test('single lines use only the final digit, in either travel order',()=>{
+  for(const [a,b] of [['BJW','CYI'],['VS','PRTN'],['VDA','KTNA'],['BH','DGFJ'],['ND','MDSA'],['KBRV','VTL'],['ANND','CBY'],['DB','EKNR'],['MYG','DB'],['VS','TDRD']]){
+    for(const [x,y] of [[a,b],[b,a]]){
+      assert.equal(lineType(['',x,y]),'Single')
+      assert.equal(routeInfo(['09190',x,y]).direction,'UP')
+      assert.equal(routeInfo(['79439',x,y]).direction,'DOWN')
+    }
+  }
+  for(const value of [null,'','123A','A123']) assert.equal(singleDirection(value),'UNASSIGNED')
+})
+test('fresh matched VS departure or pass changes section in either direction',()=>{
+  const now=1900000000000
+  for(const [number,a,b,first,last] of [['09195','BRC','PRTN','UP','DOWN'],['09196','PRTN','BRC','UP','DOWN'],['09196','BH','PRTN','DOWN','UP']]){
+    const l=[number,a,b]
+    assert.equal(lineType(l),'Mixed')
+    assert.ok(itinerary(a,b).includes('VS'))
+    const report=code=>({number,stamp:now,latest:{code,event:'departed',at:now},rows:[{code,dep:now,depObserved:true}]})
+    const vs=report('VS')
+    assert.equal(runningInfo(l,report(a),now).direction,first)
+    assert.equal(runningInfo(l,vs,now).direction,last)
+    assert.equal(runningInfo(l,vs,now).line,b==='PRTN'?'Single':'Double')
+    const arrival={...vs,latest:{...vs.latest,event:'arrived'},rows:[{code:'VS',arr:now,arrObserved:true,stops:true}]}
+    for(const r of [undefined,arrival,{...vs,number:'99999'},{...vs,cancelled:true},{...vs,diverted:true},{...vs,rows:[]},{...vs,rows:vs.rows.concat(vs.rows)}]) assert.equal(runningInfo(l,r,now).direction,'UNASSIGNED')
+    assert.equal(runningInfo(l,vs,now+1800001).direction,'UNASSIGNED')
+    arrival.rows[0].stops=false
+    assert.equal(runningInfo(l,arrival,now).direction,last)
   }
 })

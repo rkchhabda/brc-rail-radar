@@ -15,6 +15,12 @@ BRC–VS belongs to BRC Board and VS–PRTN to GDA Board. When a train runs thro
 
 The public snapshot does not include every terminal or passing station. Ordered paths follow timetable directions. A scheduled leg spanning multiple boards appears in each relevant list. For example, BRC–BH appears on Boards 1 and 2. The division counts that run once. The board list does not establish which controller currently has the train. All 1,627 scheduled legs now have board coverage. 491 cross board boundaries. The Division total counts each service once.
 
+### Track and direction
+
+The schematic draws two tracks on ST–BRC–GER, BRC–GDA and ANND–GDA. The order shown is DOWN. Reverse movement is UP. Other mapped sections, including BJW–CYI, use one track. For a single-line leg the final digit of the train number gives UP for even and DOWN for odd. The marker arrow follows travel, independently of the train number.
+
+The public timetable contains 1,206 double-line legs with one direction and 368 single-line legs. Without reports, 53 legs remain direction-unassigned. These include 45 through legs in the last three rows below and eight via VS. For the eight, the latest matched departure or non-stop pass on the leg identifies the onward section. Both the observation and the report must be no older than 30 minutes. An arrival at a stop, a duplicate station match or a simulated position alone cannot confirm a change. The scheduled marker stays an estimate. Both boards remain listed for through movements.
+
 ### Board and direction review · 19 December
 
 | Previously unassigned legs | Count | Boards in the stated direction |
@@ -48,4 +54,4 @@ The dashboard is for supervisory information only. It does not establish track o
 
 ## Verification
 
-49 Node tests passed. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response is part of the public build. Field acceptance and continuous monitoring remain outstanding.
+52 Node tests passed. A simulated VS departure moved 79439 from unassigned to DOWN on VS–BRC. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response is part of the public build. Field acceptance and continuous monitoring remain outstanding.
