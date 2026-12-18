@@ -266,3 +266,13 @@ body.wall #right-panel{width:270px}
 .board-view #su-full{margin-left:0}
 .board-scroll{position:relative}
 .board-panel:focus-within{border-color:#65cbbf}
+#su-monitor{display:flex;align-items:center;flex-wrap:wrap;gap:.65em;color:#b6d1dd;font-size:.91em}
+#su-monitor button{padding:.18em .55em}
+#su-monitor span:last-child{margin-left:auto}
+#su-next{background:#13574e}
+#su-next:disabled{opacity:.65;cursor:default}
+#su-state{color:#ffda8a}
+#su-log{overflow:auto;max-height:4.5em;color:#b8e9fb;font-variant-numeric:tabular-nums}
+#supervisor .board-run small.rt{color:#61edb9}
+#supervisor .board-run small.severe{color:#ff989c}
+@media(max-height:800px){#su-body.four{grid-template-rows:repeat(2,minmax(17em,1fr))}}

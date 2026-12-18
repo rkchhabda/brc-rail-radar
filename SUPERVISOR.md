@@ -1,5 +1,28 @@
 # Supervisor view · Vadodara Division
 
+## Monitoring · 1.3.0
+
+- **Check** suggests one eligible service. Known delays take priority, followed by high-speed trains, then other services. A click requests one dated report. A suggested service waits at least 60 seconds after a supervisor attempt. The offline indicator uses the browser's connectivity signal. Reconnecting enables checks again. A network or provider error can still occur while online. The [Loko usage instructions](https://loko.devh.in/docs) require human actions. The app never polls Loko.
+- **RT** counts early or on-time trains divided by trains with a matched event in that board's displayed selection. Both the report and observation must be within 30 minutes. A dash means no sample. The fraction shows sample size. Each board uses the latest event for the train, potentially outside the board. Through trains can contribute to more than one board. This is a monitoring sample, not an official punctuality statistic.
+- **Lost** and **Regained** show the change in positive lateness in whole minutes on the last matched completed interval. For instance, 12 minutes late dropping to 7 is 5 regained. Running further ahead of time does not add recovery. No label appears without a recent match or a whole-minute change.
+- **Scheduled in/out** shows changes to the sets of scheduled trains over the last ten minutes while the supervisor is open. Times are when a change was detected. The log ignores direction and service filters, resets on clock jumps over 90 seconds or backwards and retains up to 200 events. It cannot confirm a physical boundary crossing.
+
+### Local automatic refresh on Windows
+
+In a compatible Edge or Chrome desktop session choose **Local file** in Supervisor view. Select one authorised local JSON file. The supervisor reads it immediately and every 30 seconds while the dialog is open in current time. Select **Disconnect file** to return to manual checks. The file stays local. Switching back to the map uses the ordinary on-demand source. The local file is not available on the public site. The app does not include an ICMS connector or generate reports.
+
+Supply a complete replacement snapshot with a top-level `trains` array. Each record must identify a unique train number (five-character string), origin date in IST, variant (default TR for this public bundle), update time including offset and a non-empty ordered station list. Use epoch milliseconds for timetable and observed times. Omit actual times for unobserved events. Never supply forecasts as actuals. The example below illustrates the format only.
+
+```json
+{"trains":[{"train_number":"79439","start_date":"2026-12-18","variant":"TR","lastUpdateIsoDate":"2026-12-18T17:12:00+05:30","days_schedule":[{"station_code":"BRC","stops":true,"sch_departure_tm":1797593100000,"actual_departure_tm":1797593280000}]}]}
+```
+
+Maximum 5 MB, 1,000 trains and 500 events per train. An unreadable or rejected snapshot clears the file reports and retries on the next interval. A revoked permission or replaced file handle may require reconnecting. The file picker and authorised input need verification on the target PC.
+
+### Field trial pending
+
+Run the target Windows display for 24 continuous hours including IST midnight. Log start and end time, application version, row counts, memory growth, stale reports, browser sleep, network interruption and recovery. Check one known service per board against a trusted reference and record discrepancies. The simulated minute-by-minute test does not measure endurance.
+
 ## Four control boards
 
 [Open the four-board display](https://rkchhabda.github.io/brc-rail-radar/?view=boards) or choose **Four control boards** on the map. Windows users can select **Four control boards (full screen)** in the launcher or run `BRCRailRadar.exe --boards`. Press Alt+F4 to close the Windows display.
@@ -66,4 +89,4 @@ The dashboard is for supervisory information only. It does not establish track o
 
 ## Verification
 
-The four-board browser test in `boards_acceptance.py` checks the direct link, layouts from 1280×720 through 4K, list cycling, filters, navigation, unique totals and a simulated 12-minute delay shared across BRC and GDA. 52 Node tests passed. A simulated VS departure moved 79439 from unassigned to DOWN on VS–BRC. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response is part of the public build. Field acceptance and continuous monitoring remain outstanding.
+The four-board browser test in `boards_acceptance.py` checks the direct link, layouts from 1280×720 through 4K, list cycling, filters, navigation, unique totals and a simulated 12-minute delay shared across BRC and GDA. 57 Node tests passed. The simulated day checked 1,441 minute boundaries across IST midnight. The desktop browser test used a simulated file handle and observed two 30-second refresh cycles. A simulated VS departure moved 79439 from unassigned to DOWN on VS–BRC. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response is part of the public build. Field acceptance and continuous monitoring remain outstanding.

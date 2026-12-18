@@ -1,6 +1,6 @@
 import { DAY, IST_OFFSET, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, durationMatch, performanceSummary, checkedDistances, performanceFor, averageKmh } from './sim.js?v=super1'
 import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=super1'
-import { LiveDataManager } from './live-manager.js?v=super1'
+import { LiveDataManager, boardRT, nextCheck, ScheduleChanges, localReports } from './live-manager.js?v=monitor1'
 import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, itinerary, lineType, runningInfo, classes, trainClass } from './network-config.js?v=lines1'
 
 const $ = id => document.getElementById(id)
@@ -1215,6 +1215,66 @@ function composition(n,day) {
   return listed.size?[...listed][0]+' · Loko listing':'—'
 }
 
+const changes=new ScheduleChanges()
+const attempts=new Map()
+let feed=null, local=new Map(), feedStatus='', reading=false, cooldown=0
+async function refreshFile(){
+  if(!feed||reading||!live||!$('supervisor').open) return
+  const source=feed
+  reading=true
+  try{
+    const file=await source.getFile()
+    if(file.size>5000000) throw Error('File too large')
+    const text=await file.text()
+    if(source!==feed) return
+    local=localReports(JSON.parse(text),Date.now())
+    feedStatus='Local · '+local.size+' reports · read '+fmtTime(Date.now())
+  }catch{
+    if(source===feed){local.clear();feedStatus='Local file unavailable or invalid · retry in 30s'}
+  }finally{
+    reading=false
+    renderSupervisor()
+  }
+}
+$('su-feed').hidden=STATIC||!window.showOpenFilePicker
+$('su-feed').onclick=async()=>{
+  if(feed){
+    feed=null;local.clear();feedStatus=''
+    $('su-feed').textContent='Local file'
+    renderSupervisor()
+    return
+  }
+  try{
+    const files=await window.showOpenFilePicker({multiple:false,types:[{description:'Local reports',accept:{'application/json':['.json']}}]})
+    feed=files[0]
+    $('su-feed').textContent='Disconnect file'
+    await refreshFile()
+  }catch(e){if(e.name!=='AbortError') $('su-state').textContent='File access unavailable'}
+}
+setInterval(refreshFile,30000)
+for(const name of ['online','offline']) window.addEventListener(name,renderSupervisor)
+function monitorStatus(candidates,now){
+  const button=$('su-next'), state=$('su-state')
+  const candidate=nextCheck(candidates,now)
+  const wait=Math.ceil((Math.max(cooldown,liveManager.backoffUntil)-now)/1000)
+  const offline=!navigator.onLine
+  state.textContent=!live?'Replay · checks off':feed?feedStatus:offline?'Offline · timetable only':
+    wait>0?'Wait '+wait+'s':liveManager.lastSuccess?'Last lookup '+fmtTime(liveManager.lastSuccess):'On demand'
+  button.hidden=!!feed||!live
+  button.disabled=!candidate||offline||wait>0
+  if(button.hidden || !candidate) delete button.dataset.query
+  else button.dataset.query=candidate.key
+  button.textContent=candidate?'Check '+candidate.n+' · '+(candidate.delay>0?'late':candidate.premium?'high speed':'next'):'No checks due'
+  const log=$('su-log')
+  const msg=changes.events.filter(e=>!selectedBoard||selectedBoard==='four'||e.board===selectedBoard).map(e=>fmtTime(e.at)+' '+groupLabel(e.board)+' · '+e.action+' '+e.n).join('   |   ')
+  log.textContent=msg||'No scheduled list changes in the last 10 minutes'
+}
+$('su-next').onclick=()=>checkSupervisor($('su-next').dataset.query)
+$('su-changes').onclick=()=>{
+  $('su-log').hidden=!$('su-log').hidden
+  $('su-changes').setAttribute('aria-expanded',String(!$('su-log').hidden))
+}
+
 // A dated service can span boards. The division count is taken before projection.
 function fourBoards(buckets,dir){
   return MONITORING_GROUPS.map(g=>{
@@ -1229,7 +1289,7 @@ function fourBoards(buckets,dir){
     }).join('')
     return `<article class="board-panel" data-panel="${g.id}">
       <div class="board-title"><button data-focus="${g.id}" title="${esc(g.description)} · Open full board">${g.name} ›</button>
-        <span>${all.length} scheduled · ${all.filter(r=>r.reported).length} reported</span></div>
+        <span>${all.length} scheduled · ${all.filter(r=>r.reported).length} reported · ${boardRT(all)}</span></div>
       <div class="board-cols board-labels"><span>Train</span><span>Leg · TT end</span><span>Last event</span><span>TT</span><span>Actual</span><span>Δ min</span><span>AVG</span><span>Report</span></div>
       ${lists}</article>`
   }).join('')
@@ -1239,15 +1299,17 @@ function compactTrain({l,key,color,label,format,day0,scheduled,event,matching,de
   const leg=l[1]+'→'+l[2]
   const plan=format(((day0*DAY+l[4])-IST_OFFSET)*1000)
   const delta=diff==null?'':diff<=0?'rt':diff<=10?'minor':diff<=30?'late':'severe'
-  const status=event?event.code+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr'):reason
+  const status=event?event.code+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr')+(e.failed?' · cached':''):reason
+  const recovery=last?Math.round(last.recovery/60):0
+  const trend=recovery?'<small class="'+(recovery>0?'rt':'severe')+'">'+(recovery>0?'Regained ':'Lost ')+Math.abs(recovery)+'</small>':''
   const detail=label+' · '+leg+' · '+groupText(groups)
   return `<div class="board-cols board-run">
     <button data-sel="${esc(key)}" style="background:${color}" title="${esc(detail)}">${esc(l[0])}</button>
-    <span title="${esc(detail)}">${esc(leg)} ${plan}</span>
+    <span title="${esc(detail)}">${esc(leg)} ${plan}${trend}</span>
     <span title="${esc(status)}${report?' · Updated '+format(report.stamp):''}">${esc(status)}</span>
     <span>${format(scheduled)}</span><span>${format(event?.at)}</span><strong class="${delta}">${signed}</strong>
     <span title="${last?esc(last.a+'–'+last.b)+' · '+format(last.at)+' · km/h':'No matched interval'}">${last?.avg!=null?Math.round(last.avg):'—'}</span>
-    ${live?`<button data-query="${esc(key)}" aria-label="Check report for ${esc(l[0])}" ${e?.status==='loading'?'disabled':''}>Check</button>`:'<span>—</span>'}</div>`
+    ${live&&!feed?`<button data-query="${esc(key)}" aria-label="Check report for ${esc(l[0])}" ${e?.status==='loading'?'disabled':''}>Check</button>`:'<span>—</span>'}</div>`
 }
 
 // Page long lists without requesting reports or disturbing keyboard navigation.
@@ -1271,28 +1333,32 @@ function renderSupervisor(){
   const grid=selectedBoard==='four'
   const buckets={UP:[],DOWN:[],UNASSIGNED:[]}
   let count=0, covered=0, through=0
+  const membership=new Map(), candidates=[]
   suEntries.clear()
   for(const l of legs){
     const run=legState(l,day,tod)
     if(!run) continue
-    const info=runInfo(l,run.originDay)
-    const {direction,groups}=info
     const n=l[0], cls=trainClass(data.trains[n])
-    if((dir && dir!==direction) || (kind && cls!==kind) || (!grid && selectedBoard && !groups.includes(selectedBoard))) continue
     const day0=run.originDay, key=reportKey(n,day0,PROVIDER,l[13])
+    const e=live && (feed?local:liveReports).get(key)
+    const report=e?.report && ageReport(e.report)
+    const info=runningInfo(l,report)
+    const {direction,groups}=info
+    for(const board of groups) membership.set(key+'/'+board,{board,n})
+    if((dir && dir!==direction) || (kind && cls!==kind) || (!grid && selectedBoard && !groups.includes(selectedBoard))) continue
     if(suEntries.has(key)) continue
     suEntries.set(key,{n,day:day0,variant:l[13]})
     count++
     if(groups.length>1) through++
-    const e=live && liveReports.get(key)
-    const report=e?.report && ageReport(e.report)
     const reason=!live?'Replay':e?.status==='loading'?'Checking…':e?.status==='error'?e.error:
-      !report?'No report':report.old?'Stale':report.cancelled?'Cancelled':report.diverted?'Diverted':!report.latest?'No actual':''
+      !report?'No report':report.old||report.stamp>ms?'Stale':report.cancelled?'Cancelled':report.diverted?'Diverted':!report.latest||report.eta?'No actual':report.latest.at>ms||ms-report.latest.at>1800000?'Old event':''
     const event=!reason && report.latest
     const dep=event?.event==='departed'
     const matching=event?report.rows.filter(r=>r.code===event.code && (dep?r.dep:r.arr)===event.at):[]
     const scheduled=matching.length===1?(dep?matching[0].schDep:matching[0].schArr):null
     const diff=scheduled?Math.round((event.at-scheduled)/60000):null
+    candidates.push({n,key,premium:cls==='premium',delay:diff??(report?.old?report.latest?.delay:null),
+      tried:attempts.get(key)||e?.at,blocked:e?.status==='loading'||(report&&!report.old&&(report.cancelled||report.diverted))})
     const signed=diff==null?'—':diff>0?'+'+diff:diff===0?'RT':String(diff)
     const service=event && legs.filter(x=>x[0]===n && x[13]===l[13])
     const matched=event && performanceFor(service,distances,report,day0).latest
@@ -1306,7 +1372,7 @@ function renderSupervisor(){
     const [color,label]=classes[cls]
     if(grid){
       const compact=compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups})
-      buckets[direction].push({compact,groups,reported:!!event,start:day0*DAY+l[3]})
+      buckets[direction].push({compact,groups,diff,reported:!!event,start:day0*DAY+l[3]})
       continue
     }
     const formation=composition(n,day0)
@@ -1318,9 +1384,11 @@ function renderSupervisor(){
       <td>${format(scheduled)}</td><td>${format(event?.at)}</td><td>${signed}</td>
       <td>${last?.avg!=null?Math.round(last.avg)+'<small>'+esc(last.a)+'–'+esc(last.b)+' · '+format(last.at)+'</small>':'—'}</td>
       <td class="formation">${formation==='—'?'—':'<details><summary>View</summary>'+esc(formation)+'</details>'}</td>
-      <td>${live?'<button data-query="'+esc(key)+'" '+(e?.status==='loading'?'disabled':'')+'>Check</button>':'—'}</td></tr>`
+      <td>${live&&!feed?'<button data-query="'+esc(key)+'" '+(e?.status==='loading'?'disabled':'')+'>Check</button>':'—'}</td></tr>`
     buckets[direction].push({body,start:day0*DAY+l[3]})
   }
+  changes.update(membership,ms)
+  monitorStatus(candidates,Date.now())
   $('su-coverage').textContent=count+' scheduled · '+covered+' with reported events · '+through+' spanning boards'
   const html=grid?fourBoards(buckets,dir):Object.entries(buckets).map(([name,rows])=>{
     if((dir && dir!==name) || (!dir && !rows.length && name==='UNASSIGNED')) return ''
@@ -1359,6 +1427,7 @@ function openSupervisor(board){
   $('su-dir').value=$('direction').value
   $('su-class').value=$('category').value
   $('supervisor').showModal()
+  if(feed) refreshFile()
   switchBoard(board)
 }
 $('open-supervisor').onclick=()=>openSupervisor($('section').value)
@@ -1379,7 +1448,17 @@ $('su-body').onclick=async e=>{
     pickTrain(x.n)
     return
   }
-  if(!query || !live) return
+  return checkSupervisor(query)
+}
+async function checkSupervisor(query){
+  const x=suEntries.get(query)
+  if(!x||!live||feed) return
+  if(!navigator.onLine){$('su-state').textContent='Offline · timetable only';return}
+  if(Date.now()<Math.max(cooldown,liveManager.backoffUntil)) return
+  cooldown=Date.now()+3000
+  attempts.set(query,Date.now())
+  if(attempts.size>500) attempts.delete(attempts.keys().next().value)
+  const prior=liveReports.get(query)
   const entry={key:query,day:x.day,status:'loading',auto:'dated supervisor row'}
   liveReports.set(query,entry)
   if(liveReports.size>60) liveReports.delete(liveReports.keys().next().value)
@@ -1387,7 +1466,8 @@ $('su-body').onclick=async e=>{
   const result=await liveManager.request(x.n,x.day,x.variant)
   if(liveReports.get(query)!==entry) return
   if(!live) {liveReports.delete(query);return}
-  if(result.unavailable) Object.assign(entry,{status:'error',error:result.reason})
+  if(result.unavailable && prior?.report) liveReports.set(query,{...prior,failed:true})
+  else if(result.unavailable) Object.assign(entry,{status:'error',error:result.reason})
   else Object.assign(entry,{status:'ok',report:result.report,cached:result.cached})
   frame(true)
 }
