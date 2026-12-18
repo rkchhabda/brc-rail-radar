@@ -1,5 +1,17 @@
 # Supervisor view · Vadodara Division
 
+## Four control boards
+
+[Open the four-board display](https://rkchhabda.github.io/brc-rail-radar/?view=boards) or choose **Four control boards** on the map. Windows users can select **Four control boards (full screen)** in the launcher or run `BRCRailRadar.exe --boards`. Press Alt+F4 to close the Windows display.
+
+- The four panels show ST, BRC, GER and GDA together. Each has separate UP and DOWN lists. Unassigned trains appear separately when present. The direction and service selectors apply across all four panels.
+- **Cycle lists** moves through longer lists every 12 seconds without making network requests. The direct link and Windows boards shortcut enable it initially. A list pauses while hovered or focused. Use the checkbox for manual scrolling. Narrow screens stack the boards.
+- **Leg · TT end** shows the scheduled leg and its end time in IST. **Check** requests an unofficial report for that dated train and updates all matching boards. There is no background polling. Without a report the timetable remains visible and actual fields stay blank.
+- **Last event**, **TT**, **Actual** and **Δ min** compare the same event when a unique timetable match exists. RT means on time, positive is late and negative is early. A recent report can contain an older event. Hover over the event for the update time. **AVG** is the latest supported interval average in km/h, not instantaneous speed.
+- Choose the board heading for details, including listed formation. Choose a train number for its map details. **Division** counts a through train once. Board counts overlap.
+
+## Individual boards
+
 Open **Supervisor view** above the station boards. Select Division or one board. UP and DOWN have independent scrolling lists. Use the direction selector for a single list. The train group selector applies to this view. Select a coloured train number to return to its details. The public timetable determines which trains appear. A delayed train outside its scheduled interval can be missing.
 
 | Board | Dashboard coverage | Scheduled legs touching board |
@@ -54,4 +66,4 @@ The dashboard is for supervisory information only. It does not establish track o
 
 ## Verification
 
-52 Node tests passed. A simulated VS departure moved 79439 from unassigned to DOWN on VS–BRC. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response is part of the public build. Field acceptance and continuous monitoring remain outstanding.
+The four-board browser test in `boards_acceptance.py` checks the direct link, layouts from 1280×720 through 4K, list cycling, filters, navigation, unique totals and a simulated 12-minute delay shared across BRC and GDA. 52 Node tests passed. A simulated VS departure moved 79439 from unassigned to DOWN on VS–BRC. A Chromium run with simulated reports checked four boards, direction and service filters, a dated train report, replay, and the layout at 1366×768, 1920×1080 and 3840×2160. Existing station, performance and speed checks also passed. No live response is part of the public build. Field acceptance and continuous monitoring remain outstanding.

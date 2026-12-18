@@ -4,6 +4,8 @@ What the program does now, what comes next, and how other railway data will be a
 
 ## Where things stand (December 2026)
 
+**Four-board display · 1.2.0** — [Open boards](https://rkchhabda.github.io/brc-rail-radar/?view=boards) · [Usage and limits](SUPERVISOR.md). Simultaneous ST, BRC, GER and GDA lists, direction and service filters, optional 12-second list cycling, shared on-demand reports, event comparisons and interval averages are implemented. Next, verify legibility at the intended viewing distance and test extended operation on the target PC. No unattended live polling or operational commissioning.
+
 **Supervisor pilot · 19 December 2026** — [Usage, coverage and limitations](SUPERVISOR.md). Board 1 now covers ST–MYG. Board 2 covers MYG–BRC and the PIO and BJW approaches. Three service colours, separate direction lists, on-demand event comparisons and listed formation are available. Maintenance blocks are deferred. No bunching alerts. All 1,627 public timetable legs now have board assignments. The ST, BRC, GER and GDA filters follow the agreed section list. BRC–PRTN changes boards at VS. BJW–CYI belongs to BRC. See the supervisor guide for branch coverage gaps. The schematic distinguishes single and double lines. Single lines use even UP and odd DOWN. The 45 mixed-direction legs stay separate from UP and DOWN. Eight further legs via VS require a fresh matched report for direction. Next, source public timings for the missing branches, check intermediate timing coverage and conduct the target-PC trial.
 
 | Area | State |

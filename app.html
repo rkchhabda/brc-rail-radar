@@ -26,6 +26,7 @@
 <main>
   <nav id="side">
     <button id="side-toggle" type="button" aria-label="Collapse sidebar" title="Collapse sidebar (B)">‹</button>
+    <button id="open-four">Four control boards</button>
     <button id="open-supervisor">Supervisor view</button>
     <button id="open-board">Arrival &amp; departure boards</button>
     <button id="open-perf">Section performance</button>
@@ -109,14 +110,14 @@
   <button id="full">Full screen</button>
 </footer>
 <dialog id="supervisor" aria-label="Supervisor view">
-  <div class="su-head"><strong>Supervisor view</strong><span id="su-clock"></span><button id="su-close">Back to map</button></div>
+  <div class="su-head"><strong>Supervisor view</strong><span id="su-clock"></span><label class="page-control"><input type="checkbox" id="su-cycle"> Cycle lists · 12s</label><button id="su-full">Full screen</button><button id="su-close">Back to map</button></div>
   <div class="su-head"><div id="su-tabs"></div>
     <select id="su-dir" aria-label="Train direction"><option value="">All directions</option><option>UP</option><option>DOWN</option><option value="UNASSIGNED">Direction unassigned</option></select>
     <select id="su-class" aria-label="Service group"><option value="">All services</option></select>
   </div>
   <div class="su-head"><span id="su-coverage"></span><span id="su-key"></span></div>
   <div id="su-body"></div>
-  <small>Scheduled legs can span boards. TT and actual refer to the same event. AVG is the last matched interval in km/h. Listed formation may vary. Unofficial · Not for train control</small>
+  <small>Through trains appear on each board and count once in Division. Leg end is scheduled. TT and actual refer to the same event. AVG is interval speed in km/h. Reports on request. Unofficial · Not for train control</small>
 </dialog>
 <dialog id="perf" aria-label="Section performance"><div class="pbar"><strong>Section performance</strong><select id="pbasis" aria-label="Section basis"><option value="schedule">Scheduled leg</option><option value="observed">Last observed interval</option></select><select id="pgroup" aria-label="Performance section"></select><button id="pclose">Close</button></div><div id="pbody"></div><div class="pbar"><input id="pnumber" list="trainlist" placeholder="Train number" aria-label="Train number" maxlength="5"><button id="phistory">Check delay history</button></div><select hidden id="hstation" aria-label="History station"></select><div id="history" role="status"></div><small>Loko · unofficial passenger reports · Not for train control</small></dialog>
 <dialog id="hub"><div class="hub-top"><strong>Arrivals &amp; departures</strong><button id="hub-close" aria-label="Close station board">✕</button></div>

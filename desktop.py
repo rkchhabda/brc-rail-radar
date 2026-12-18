@@ -2,6 +2,7 @@
 
   BRCRailRadar.exe                      launcher menu
   BRCRailRadar.exe --open               application window
+  BRCRailRadar.exe --boards             four-board supervisory display
   BRCRailRadar.exe --wall               full-screen wall display (Alt+F4 to close)
   BRCRailRadar.exe /s                   screen saver (any input closes it)
   BRCRailRadar.exe /p <hwnd> | /c       Windows screen-saver preview / settings
@@ -30,7 +31,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 APP = "BRC Rail Radar"
-VERSION = "1.1.3"
+VERSION = "1.2.0"
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 DATA = Path(os.environ.get("BRC_DATA_DIR", Path(os.environ.get("LOCALAPPDATA", Path.home())) / "BRC-Rail-Radar"))
 FEEDS = DATA / "feeds"
@@ -214,7 +215,7 @@ def launch(url, mode):
     profile.mkdir(parents=True, exist_ok=True)
     args = [str(browser), f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--disable-sync",
             "--disable-extensions", "--disable-features=Translate,msEdgeSidebarV2,EdgeCollections", "--disable-session-crashed-bubble"]
-    if mode in ("wall", "saver"):
+    if mode in ("wall", "boards", "saver"):
         args += ["--kiosk", url, "--edge-kiosk-type=fullscreen", "--no-default-browser-check"]
     else:
         args += [f"--app={url}", "--start-maximized", "--window-size=1600,900"]
@@ -245,9 +246,9 @@ def keep_display_on(on):
 
 def run_display(mode):
     server, port = start_server(0)
-    query = {"open": "", "wall": "?view=wall", "saver": "?view=wall&saver=1"}[mode]
+    query = {"open": "", "boards": "?view=boards", "wall": "?view=wall", "saver": "?view=wall&saver=1"}[mode]
     proc = launch(f"http://127.0.0.1:{port}/{query}", mode)
-    if mode == "wall":
+    if mode in ("wall", "boards"):
         keep_display_on(True)
     if proc is None:  # default browser: keep serving until the user closes the console/process
         while True:
@@ -393,6 +394,7 @@ def menu():
         tk.Button(root, text=text, command=cmd, bg=btn, fg="white", activebackground="#2c4f66", activeforeground="white",
                   relief="flat", font=("Segoe UI", 11), padx=10, pady=6, width=34).pack(pady=3, padx=24)
     b("Open Rail Radar (window)", lambda: spawn("--open"))
+    b("Four control boards (full screen)", lambda: spawn("--boards"))
     b("Wall display (full screen, Alt+F4 to close)", lambda: spawn("--wall"))
     b("Preview screen saver", lambda: spawn("/s"))
     row = tk.Frame(root, bg=bg)
@@ -455,7 +457,7 @@ def attach_console():
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0].startswith("--") and argv[0] not in ("--open", "--wall"):
+    if argv and argv[0].startswith("--") and argv[0] not in ("--open", "--boards", "--wall"):
         attach_console()
     # Windows screen-saver protocol: /s, /p <hwnd>, /c[:hwnd] (case-insensitive, sometimes '/c:1234')
     first = argv[0].lower() if argv else ""
@@ -467,7 +469,7 @@ def main(argv=None):
         return menu()
     ap = argparse.ArgumentParser(prog="BRCRailRadar", description=APP)
     g = ap.add_mutually_exclusive_group()
-    for flag in ("--open", "--wall", "--serve", "--status", "--install-screensaver", "--remove-screensaver"):
+    for flag in ("--open", "--boards", "--wall", "--serve", "--status", "--install-screensaver", "--remove-screensaver"):
         g.add_argument(flag, action="store_true")
     g.add_argument("--load-data", metavar="FILE")
     ap.add_argument("--replace", action="store_true", help="with --load-data: remove existing feeds first")
@@ -476,6 +478,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.open:
         return run_display("open")
+    if a.boards:
+        return run_display("boards")
     if a.wall:
         return run_display("wall")
     if a.serve:
@@ -505,7 +509,7 @@ def main(argv=None):
 
 def safe_main():
     argv = sys.argv[1:]
-    cli = bool(argv) and argv[0].startswith("--") and argv[0] not in ("--open", "--wall")
+    cli = bool(argv) and argv[0].startswith("--") and argv[0] not in ("--open", "--boards", "--wall")
     saver = bool(argv) and argv[0].lower().startswith(("/s", "/p", "-s", "-p"))
     try:
         return main() or 0
