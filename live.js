@@ -154,7 +154,7 @@ export function stationEvents(raw,code) {
       const at=stationTime(arr?r.actArr:r.actDep,tt)
       const done=arr?r.arrived:r.departed
       const state=r.cancelled===true?'Cancelled':r.diverted===true?'Diverted':''
-      events.set(key,events.has(key)?null:{stamp,state,at,done,platform:r.platform})
+      events.set(key,events.has(key)?null:{stamp,state,at,done,platform:r.platform,rake:typeof t.rake==="string" ? t.rake.trim().slice(0,300) : ""})
     }
   }
   return events

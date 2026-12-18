@@ -197,3 +197,40 @@ body.wall #right-panel{width:270px}
 #history summary{color:#9fe9e1;cursor:pointer}
 #perf:has(#hstation:not([hidden])) #pbody{max-height:34dvh}
 #perf td button[data-openrun]{color:#b4cad8;font-weight:400}
+
+#open-supervisor{display:block;margin:.3rem 0;background:#206055;font-weight:700}
+#supervisor{width:97vw;height:95dvh;max-width:98vw;max-height:98dvh;padding:1rem;background:#0b1924;color:#eef8ff;border:1px solid #496477;border-radius:.7rem;font-size:clamp(14px,1vw,26px)}
+#supervisor[open]{display:flex;flex-direction:column;gap:.55em}
+#supervisor::backdrop{background:#020a11cc}
+.su-head,#su-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:.45em}
+.su-head{justify-content:space-between}
+.su-head strong{font-size:1.25em}
+#su-tabs:after{content:attr(data-title);color:#a5dcd7}
+#su-tabs button[aria-pressed=true]{background:#16645f;border-color:#55d2bf}
+#su-key span{margin-left:1em}
+#su-body{flex:1;overflow:auto}
+#su-body h3{margin:0;padding:.4em .6em;background:#1c4155}
+#supervisor table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;min-width:870px}
+#supervisor td,#supervisor th{text-align:left;padding:.4em .6em;border-bottom:1px solid #284053}
+#supervisor th{background:#112d3e;color:#c6dce9;position:sticky;top:0}
+#supervisor tr:nth-child(even){background:#102533}
+#supervisor td:first-child{width:21%}
+#supervisor small{display:block;color:#abc4d5}
+#supervisor button[data-sel]{color:#071621;font-weight:800;padding:.18em .6em}
+#supervisor .formation{max-width:16em;overflow-wrap:anywhere}
+#supervisor summary{cursor:pointer;color:#9de2dd}
+#su-body{display:flex;flex-direction:column;gap:.5em;min-height:0}
+#su-body section{flex:1 1 0;overflow:auto;min-height:8em}
+#su-body section:has(>p){flex:0 0 auto;min-height:0}
+#su-body h3{position:sticky;top:0;height:2.2em;z-index:2;font-size:1em}
+#su-body th{top:2.2em;z-index:1}
+#su-body section:has(>p) p{margin:.3em}
+#su-body section[data-dir=UNASSIGNED]{flex-grow:.6}
+#su-body section:only-child{flex-grow:1}
+@media(min-width:1950px){#su-body{display:grid;grid-template-columns:1fr 1fr}#su-body section:only-child,#su-body section[data-dir=UNASSIGNED]{grid-column:1/-1}}
+#block-list{background:#112b3b;padding:.38em .6em;max-height:35%;overflow:auto}
+#block-list a{color:#83e9da}
+#block-list .su-head{margin:.4em 0}
+#block-rows th{top:0}
+#block-rows tr.window td{background:#403623;color:#ffe2a3}
+#block-error{color:#ffaaaa}

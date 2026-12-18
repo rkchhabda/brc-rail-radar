@@ -25,6 +25,7 @@
 <main>
   <nav id="side">
     <button id="side-toggle" type="button" aria-label="Collapse sidebar" title="Collapse sidebar (B)">‹</button>
+    <button id="open-supervisor">Supervisor view</button>
     <button id="open-board">Arrival &amp; departure boards</button>
     <button id="open-perf">Section performance</button>
     <label>Map mode
@@ -37,7 +38,7 @@
       <select id="section"></select>
     </label>
     <label>UP / DOWN
-      <select id="direction"><option value="">All directions</option><option value="UP">UP</option><option value="DOWN">DOWN</option></select>
+      <select id="direction"><option value="">All directions</option><option value="UP">UP</option><option value="DOWN">DOWN</option><option value="UNASSIGNED">Unassigned</option></select>
     </label>
     <label>Train category
       <select id="category"><option value="">All categories</option></select>
@@ -106,6 +107,21 @@
   <span id="health"></span>
   <button id="full">Full screen</button>
 </footer>
+<dialog id="supervisor" aria-label="Supervisor view">
+  <div class="su-head"><strong>Supervisor view</strong><span id="su-clock"></span><button id="su-close">Back to map</button></div>
+  <div class="su-head"><div id="su-tabs"></div>
+    <select id="su-dir" aria-label="Train direction"><option value="">All directions</option><option>UP</option><option>DOWN</option><option value="UNASSIGNED">Unassigned</option></select>
+    <select id="su-class" aria-label="Service group"><option value="">All services</option></select>
+  </div>
+  <div class="su-head"><span id="su-coverage"></span><span id="su-key"></span></div>
+  <details id="block-list"><summary id="block-summary">Maintenance blocks · No register loaded</summary>
+    <div class="su-head"><label>Local CSV <input type="file" id="block-file" accept=".csv"></label><a download="block-register.csv" href="data:text/csv;charset=utf-8,board%2Cfrom%2Cto%2Cdirection%2Cstart_ist%2Cend_ist%2Cstatus%2Creference%0D%0A">CSV template</a><button id="block-clear">Clear register</button></div>
+    <small>Board 1–4 · UP, DOWN or BOTH · YYYY-MM-DD HH:MM IST · Plain values without commas · Tab only. Status as supplied. Confirm against the current authorised register.</small>
+    <div role="status" id="block-error"></div><div id="block-rows"></div>
+  </details>
+  <div id="su-body"></div>
+  <small>Scheduled legs can span boards. TT and actual refer to the same event. AVG is the last matched interval in km/h. Listed formation may vary. Unofficial · Not for train control</small>
+</dialog>
 <dialog id="perf" aria-label="Section performance"><div class="pbar"><strong>Section performance</strong><select id="pbasis" aria-label="Section basis"><option value="schedule">Scheduled leg</option><option value="observed">Last observed interval</option></select><select id="pgroup" aria-label="Performance section"></select><button id="pclose">Close</button></div><div id="pbody"></div><div class="pbar"><input id="pnumber" list="trainlist" placeholder="Train number" aria-label="Train number" maxlength="5"><button id="phistory">Check delay history</button></div><select hidden id="hstation" aria-label="History station"></select><div id="history" role="status"></div><small>Loko · unofficial passenger reports · Not for train control</small></dialog>
 <dialog id="hub"><div class="hub-top"><strong>Arrivals &amp; departures</strong><button id="hub-close" aria-label="Close station board">✕</button></div>
 <div id="hub-tabs"></div><div class="hub-tools"><select id="hub-hours" aria-label="Hours ahead"><option value="1">Next hour</option><option value="3" selected>Next 3 hours</option><option value="6">Next 6 hours</option></select><select id="hub-type" aria-label="Events"><option value="">All events</option><option value="arr">Arrivals</option><option value="dep">Departures</option><option value="pass">Passes</option></select><button id="hub-live">Check live station</button></div>

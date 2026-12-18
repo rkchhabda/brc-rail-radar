@@ -4,6 +4,8 @@ What the program does now, what comes next, and how other railway data will be a
 
 ## Where things stand (December 2026)
 
+**Supervisor pilot · 18 December 2026** — [Usage, coverage and limitations](SUPERVISOR.md). Board 1 now covers ST–MYG. Board 2 covers MYG–BRC and the PIO and BJW approaches. Three service colours, separate direction lists, on-demand event comparisons, listed formation and a tab-local maintenance register are available. No bunching alerts. Confirm the remaining route assignments and approved block source before field acceptance.
+
 | Area | State |
 |---|---|
 | Public website | [GitHub Pages](https://rkchhabda.github.io/brc-rail-radar/) uses a separate open timetable. At commit `207be2a` the snapshot contains 82 stations, 393 trains and 1,627 legs. |

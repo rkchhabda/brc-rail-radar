@@ -1,7 +1,7 @@
-import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, durationMatch, performanceSummary, checkedDistances, performanceFor, averageKmh } from './sim.js?v=1e4'
-import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=1e4'
-import { LiveDataManager } from './live-manager.js?v=1e4'
-import { MAIN_SECTIONS, MONITORING_GROUPS } from './network-config.js'
+import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, durationMatch, performanceSummary, checkedDistances, performanceFor, averageKmh } from './sim.js?v=super1'
+import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=super1'
+import { LiveDataManager } from './live-manager.js?v=super1'
+import { MAIN_SECTIONS, MONITORING_GROUPS, parseRegister, routeInfo, classes, trainClass } from './network-config.js?v=super1'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -11,12 +11,7 @@ const fmtDate = ms => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata
 const fmtTime = ms => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(ms)
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MAJOR = new Set(['ST', 'BH', 'BRC', 'ANND', 'ADI', 'GDA', 'ND', 'AKV', 'KIM', 'MYG', 'PRTN', 'CPN', 'DHG', 'SNSI', 'ET', 'CTD', 'DBO', 'BJU', 'BVC'])
-const COLORS = {
-  'Rajdhani': '#ff6b6b', 'Shatabdi': '#ffa94d', 'Vande Bharat': '#ff7ad9', 'Duronto': '#c792ff', 'Garib Rath': '#8ec9ff', 'Tejas': '#ffd43b',
-  'Amrit Bharat': '#f783ac', 'Superfast': '#ffd166', 'Mail/Express': '#63d3bc', 'MEMU': '#94d82d', 'DEMU': '#69db7c', 'EMU': '#94d82d',
-  'Passenger': '#b6c478', 'Special': '#f4a261', 'Freight': '#adb5bd'
-}
-const colorOf = c => COLORS[c] || '#9fb4c4'
+const colorOf = category => classes[trainClass({category})][0]
 const VIEW = new URLSearchParams(location.search)
 const WALL = VIEW.get('view') === 'wall', SAVER = VIEW.has('saver')
 const STATIC = document.documentElement.dataset.site === 'static'
@@ -40,17 +35,7 @@ const liveManager = new LiveDataManager()
 const simNow = () => live ? Date.now() : base + (paused ? 0 : (performance.now() - epoch) * rate)
 const setSim = ms => { base = ms; epoch = performance.now(); live = false }
 
-function directionOfLeg(leg) {
-  const a = data.stations[leg[1]], b = data.stations[leg[2]]
-  if (!a || !b) return 'UNASSIGNED'
-  const dx = b[0] - a[0], dy = b[1] - a[1]
-  // Vadodara Division convention cannot be inferred for every branch.  Main-line
-  // UP/DOWN is based on known western/northern terminals and is labelled heuristically.
-  if (['ST', 'BH', 'AKV', 'MYG', 'BRC'].includes(leg[1]) && ['ADI', 'ANND', 'GDA', 'ND', 'BRC'].includes(leg[2])) return 'DOWN'
-  if (dx < -0.01 || dy > 0.01) return 'UP'
-  return 'DOWN'
-}
-
+const directionOfLeg=leg=>routeInfo(leg).direction
 // ---------------------------------------------------------------- geometry
 function geoProjection() {
   const codes = Object.keys(data.stations)
@@ -142,19 +127,7 @@ const toScreen = ([x, y]) => [x * zoom + dx, y * zoom + dy]
 // ---------------------------------------------------------------- drawing
 // Monitoring membership only. Never create a path between absent stops.
 // A public service can skip any number of intermediate stations.
-const south = 'BRC VS MPR VRM ITA MYG'
-const corridors = {
-  'group-1': [south],
-  'group-2': [south, 'BRC BJW CYI PIO'],
-  'group-3': ['BJW RNO NDR VDA ADD VXD ANND UTD ND GTE MHD NEP KANJ GER',
-    'ANND VLYN KRYR AGAS BHAL PTD PNDR NTN TRP YVP SAY KLWD CBY'],
-  'group-4': ['PIO SMLA CPN BKRL DRL KRSA GDA', 'ANND SNA BAJ UMH DK SVL TBA TUWA VKG GDA',
-    'PRTN KEP TWV DB', 'DB VAN AMLP SAK EKNR', 'DB CCP JJW BDE JBU SSKL PAVI TJH PQT PLRD CTD TDRD']
-}
-for (const id in corridors) corridors[id] = corridors[id].map(row => new Set(row.split(' ')))
-function matchesGroup(id, leg) {
-  return corridors[id]?.some(set => set.has(leg[1]) && set.has(leg[2]))
-}
+const matchesGroup=(id,leg)=>routeInfo(leg).groups.includes(id)
 function filterLegs() {
   const sec = $('section').value, fb = $('fallback').checked
   const category = $('category')?.value || ''
@@ -163,7 +136,7 @@ function filterLegs() {
   visible = legs.filter(l => {
     if (!fb && l[7] !== 0) return false
     if (!measures[l[8]] || !data.stations[l[1]] || !data.stations[l[2]] || l[4] <= l[3]) return false
-    if (category && data.trains[l[0]]?.category !== category) return false
+    if (category && trainClass(data.trains[l[0]]) !== category) return false
     if (direction && directionOfLeg(l) !== direction) return false
     if (!sec) return true
     if (sec === '__main_lines') return MAIN_SECTIONS.includes(l[9])
@@ -348,7 +321,7 @@ function frame(force) {
       const status = reportStatus(it.n)
       rect.setAttribute('fill', status === 'right' ? '#63d3bc' : status === 'late-10' ? '#ffd166' : status === 'late-30' ? '#ff922b' : status === 'late-31' ? '#ff6b6b' : '#7f8c8d')
     } else if (colourMode === 'direction') {
-      rect.setAttribute('fill', directionOfLeg(it.r.leg) === 'UP' ? '#69db7c' : '#74c0fc')
+      rect.setAttribute('fill', ({UP:'#69db7c',DOWN:'#74c0fc'})[directionOfLeg(it.r.leg)] || '#9fb4c4')
     } else if (colourMode === 'availability') {
       const entry = report && { report }
       rect.setAttribute('fill', entry?.report?.cancelled ? '#adb5bd' : entry?.report?.old ? '#ff922b' : entry ? '#63d3bc' : '#7f8c8d')
@@ -368,6 +341,7 @@ function frame(force) {
     renderInfo()
     if ($('hub').open) drawBoard()
     if ($('perf').open) drawPerformance()
+    if ($('supervisor').open) renderSupervisor()
     updateManagementAndDashboard()
     drawReported()
   }
@@ -575,6 +549,7 @@ function drawReported() {
     const g = el('g', { class: 'rep' + (rep.old ? ' old' : ''), transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }, layer)
     g.addEventListener('click', () => pickTrain(n))
     el('path', { d: 'M0,-9 L9,0 L0,9 L-9,0 Z' }, g)
+    if ($('colour-mode').value==='category') g.querySelector('path').style.fill=colorOf(data.trains[n]?.category)
     const t = el('text', { x: 12, y: 18 }, g)
     t.textContent = `${n} reported ${rep.latest ? rep.latest.event.slice(0, 3) + ' ' + istClock(rep.latest.at).slice(0, 5) : 'at ' + code}`
     el('title', {}, g).textContent = `Live report (unofficial), updated ${istClock(rep.stamp)} IST`
@@ -602,6 +577,7 @@ function renderInfo() {
       <dl><dt>Status</dt><dd>${esc(status)}</dd>
       ${r ? `<dt>Direction</dt><dd>${esc(r.leg[1])} → ${esc(r.leg[2])} (${esc(r.leg[9])})</dd><dt>Running days</dt><dd>${esc(r.leg[10])} · run day ${DAYS[weekday(r.originDay)]}</dd><dt>Evidence</dt><dd>${esc(r.leg[11])}</dd>` : ''}
       ${t.wtt_days ? `<dt>Running days</dt><dd>${esc(t.wtt_days)}</dd>` : ''}${t.load ? `<dt>Load</dt><dd>${esc(t.load)}</dd>` : ''}
+      <dt>Listed composition</dt><dd>${esc(composition(n,liveEntry(n).day))}</dd>
       ${t.speed ? `<dt>Max speed</dt><dd>${esc(t.speed)}</dd>` : ''}${t.category_source ? `<dt>Category from</dt><dd>${esc(t.category_source)}</dd>` : ''}</dl>
       <h3>Scheduled timing points in view</h3>
       <table><tr><th>Station</th><th>Arr</th><th>Dep</th><th></th></tr>${rows.map(x => `<tr class="${x.kind === 'pass' ? 'pass' : ''} ${r && (x.code === r.leg[1] || x.code === r.leg[2]) ? 'now' : ''}">
@@ -755,7 +731,7 @@ function bindControls() {
   for (const [list, items] of [['stationlist', st], ['trainlist', tr]]) for (const [k, v] of items) { const o = document.createElement('option'); o.value = k; o.label = v; $(list).append(o) }
   search('stationq', st, pickStation); search('trainq', tr, pickTrain)
   document.addEventListener('keydown', e => {
-    if ($("hub").open || $("perf").open) return
+    if ($('supervisor').open || $("hub").open || $("perf").open) return
     if (e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'Escape' && e.target.matches('input,select,textarea'))) return
     const key = e.key.toLowerCase()
     if (key === 'b') toggleSidebar()
@@ -805,13 +781,12 @@ async function health() {
 }
 
 function legend() {
-  const cats = [...new Set(Object.values(data.trains).map(t => t.category).filter(Boolean))].sort()
   const mode = $('colour-mode')?.value || 'category'
   let items
   if (mode === 'punctuality') items = [['#63d3bc','Right / early'],['#ffd166','Late 1–10'],['#ff922b','Late >10–30'],['#ff6b6b','Late >30'],['#7f8c8d','No fresh report']]
-  else if (mode === 'direction') items = [['#69db7c','UP'],['#74c0fc','DOWN']]
+  else if (mode === 'direction') items = [['#69db7c','UP'],['#74c0fc','DOWN'],['#9fb4c4','Unassigned']]
   else if (mode === 'availability') items = [['#63d3bc','Recently reported'],['#ff922b','Stale / estimated'],['#7f8c8d','Scheduled only'],['#adb5bd','Cancelled']]
-  else items = cats.map(c => [colorOf(c), c]).concat([['#9fb4c4','Unclassified']])
+  else items = Object.values(classes).filter((_,i)=>i<3 || Object.values(data.trains).some(t=>trainClass(t)==='unknown'))
   $('legend').innerHTML = items.map(([color,label]) => `<span><i style="background:${color}"></i>${esc(label)}</span>`).join('') +
     `<span><i class="fb"></i>TrainRadar fallback</span><span><i style="background:#555;border:2px solid #fff"></i>Halted</span><span>▶ direction of travel</span>`
 }
@@ -867,12 +842,7 @@ function updateManagementAndDashboard() {
   $('kpi-late31').textContent = counts['late-31']
   $('kpi-noreport').textContent = counts['no-report']
 
-  const rows = [
-    { id: 'group-1', name: 'Sec 1', title: 'BRC–MYG' },
-    { id: 'group-2', name: 'Sec 2', title: 'MYG–BRC–PIO–BJW' },
-    { id: 'group-3', name: 'Sec 3', title: 'BJW–GER | ANN–CBY | ANND–CBY' },
-    { id: 'group-4', name: 'Sec 4', title: 'PIO–GDA | ANND–GDA | PRTN–DB–EKNR | DB–CTD–TDRD' },
-  ]
+  const rows=MONITORING_GROUPS.map(g=>({id:g.id,name:g.name,title:g.description}))
   const body = $('status-table').querySelector('tbody')
   const fragment = document.createDocumentFragment()
   const assigned = new Set()
@@ -921,7 +891,7 @@ function updateManagementAndDashboard() {
   $('unassigned').textContent = 'Unassigned ' + (divisionNumbers.size - assigned.size)
   const lastStamp = Math.max(0, ...[...divisionNumbers].map(n => currentReport(n)?.stamp || 0))
   const stale = [...divisionNumbers].filter(n => currentReport(n)?.old).length
-  $('coverage').textContent = `Report coverage: ${valid}/${divisionNumbers.size} · stale ${stale}`
+  $('coverage').textContent = `Reports ${valid}/${divisionNumbers.size} · stale ${stale} · multi-board ${divisionLegs.filter(l=>routeInfo(l).groups.length>1).length}`
   if ($('movement-mode').value === 'reported') $('note').textContent =
     'Last reported · ' + $('reported').childElementCount + ' mapped. Check a train report or select Scheduled.'
   else if ($('movement-mode').value === 'report-assisted') $('note').textContent =
@@ -940,12 +910,9 @@ async function init() {
   legs = (data.legs || []).filter(l => Array.isArray(l) && l.length >= 13)
   $('section').replaceChildren()
   $('section').add(new Option('All Sections', ''))
-  $('section').add(new Option('Section 1 · BRC–MYG', 'group-1'))
-  $('section').add(new Option('Section 2 · MYG–BRC–PIO–BJW', 'group-2'))
-  $('section').add(new Option('Section 3 · BJW–GER & Branches', 'group-3'))
-  $('section').add(new Option('Section 4 · PIO–GDA & Branches', 'group-4'))
-  const categories = [...new Set(Object.values(data.trains).map(t => t.category).filter(Boolean))].sort()
-  for (const category of categories) $('category').add(new Option(category, category))
+  for(const g of MONITORING_GROUPS) $('section').add(new Option(g.name+' · '+g.description,g.id))
+  const categories=new Set(Object.values(data.trains).map(trainClass))
+  for(const [key,[,name]] of Object.entries(classes)) if(categories.has(key)) $('category').add(new Option(name,key))
   if (localStorage.getItem('brc-sidebar-collapsed') === '1') toggleSidebar(true)
   if (localStorage.getItem('brc-dashboard-collapsed') === '1') toggleDashboard(true)
   bindControls(); legend(); drawStatic(); health()
@@ -1034,9 +1001,9 @@ function drawBoard() {
 }
 
 
-const groupLabel=id=>id==='other'?'Unassigned':id?'Sec '+id.slice(-1):'Division'
-const groupIds=['',...Object.keys(corridors),'other']
-const groupsOf=leg=>Object.keys(corridors).filter(id=>matchesGroup(id,leg))
+const groupLabel=id=>id==='other'?'Unassigned':id?'Board '+id.slice(-1):'Division'
+const groupIds=['',...MONITORING_GROUPS.map(g=>g.id),'other']
+const groupsOf=leg=>routeInfo(leg).groups
 const groupText=ids=>ids.map(groupLabel).join(' / ')||'Unassigned'
 const minutesText=s=>s==null?'—':String(Math.round(s/6)/10)
 function perfItems() {
@@ -1081,7 +1048,7 @@ function drawPerformance() {
     <td>${minutesText(s?.gain)}</td><td>${minutesText(s?.recovery)}</td></tr>`).join('')
   const halts=rows.flatMap(x=>x.halts.map(h=>({...h,n:x.n}))).sort((a,b)=>b.excess-a.excess)
   const stopRows=halts.map(h=>`<tr><td>${esc(h.code)}</td><td>${esc(h.n)}</td><td>${fmtTime(h.at)}</td><td>${minutesText(h.scheduled)}${durationMatch(h.n,h,true)?' ✓':''}</td><td>${minutesText(h.actual)}</td><td>${minutesText(h.excess)}</td></tr>`).join('')
-  const content=`<p>All active services · ${live?'Current IST':'Replay · reports disabled'} · Minutes · Shared routes appear in both sections. Unassigned includes unmatched endpoints${observedBasis?' and missing observations':''}. Division counts each dated run once.</p>
+  const content=`<p>All active services · ${live?'Current IST':'Replay · reports disabled'} · Minutes · Through legs appear on each board traversed. Unassigned includes unmatched endpoints${observedBasis?' and missing observations':''}. Division counts each dated run once.</p>
     <table><thead><tr><th>${observedBasis?'Observed':'Scheduled'}</th><th>Runs</th><th>No usable report</th><th>Matched</th><th>Lost</th><th>Gained</th><th>Recovered</th><th>Delay added</th></tr></thead><tbody>${summary}</tbody></table>
     <h3>${groupLabel(selected)} · Last completed interval per active train</h3>
     <p>Click a train to select it for history. Positive gain means faster running. Positive recovery means less delay. ✓ Duration matches a second timetable extraction.</p>
@@ -1163,4 +1130,175 @@ $('phistory').onclick=async()=>{
   } finally {
     if(rev===historyRevision) $('phistory').disabled=false
   }
+}
+
+// The supervisor panel uses all public legs, independent of the map filters.
+// Providers are contacted only by an explicit request on the selected row.
+function composition(n,day) {
+  const local=data.trains[n]?.composition
+  if(local) return local+' · timetable'
+  if(!live) return '—'
+  const listed=new Set()
+  for(const feed of feeds.values()){
+    if(!feed.events) continue
+    for(const [key,r] of feed.events){
+      if(r?.rake && !r.state && key.startsWith(n+'/'+day+'/') && r.stamp<=Date.now() && Date.now()-r.stamp<=1800000) listed.add(r.rake)
+    }
+  }
+  if(listed.size>1) return 'Conflicting reports'
+  return listed.size?[...listed][0]+' · Loko listing':'—'
+}
+
+let selectedBoard=''
+const suEntries=new Map()
+function renderSupervisor(){
+  if(!$('supervisor').open) return
+  const ms=simNow(), {day,tod}=istParts(ms)
+  $('su-clock').textContent=(live?'Current':'Replay')+' · '+fmtDate(ms)+' · '+fmtTime(ms)+' IST'
+  const dir=$('su-dir').value, kind=$('su-class').value
+  renderBlocks(ms,dir)
+  const buckets={UP:[],DOWN:[],UNASSIGNED:[]}
+  let count=0, covered=0, through=0
+  suEntries.clear()
+  for(const l of legs){
+    const run=legState(l,day,tod)
+    if(!run) continue
+    const {direction,groups}=routeInfo(l)
+    const n=l[0], cls=trainClass(data.trains[n])
+    if((dir && dir!==direction) || (kind && cls!==kind) || (selectedBoard && !groups.includes(selectedBoard))) continue
+    const day0=run.originDay, key=reportKey(n,day0,PROVIDER,l[13])
+    if(suEntries.has(key)) continue
+    suEntries.set(key,{n,day:day0,variant:l[13]})
+    count++
+    if(groups.length>1) through++
+    const e=live && liveReports.get(key)
+    const report=e?.report && ageReport(e.report)
+    const reason=!live?'Replay':e?.status==='loading'?'Checking…':e?.status==='error'?e.error:
+      !report?'No report':report.old?'Stale':report.cancelled?'Cancelled':report.diverted?'Diverted':!report.latest?'No actual':''
+    const event=!reason && report.latest
+    const dep=event?.event==='departed'
+    const matching=event?report.rows.filter(r=>r.code===event.code && (dep?r.dep:r.arr)===event.at):[]
+    const scheduled=matching.length===1?(dep?matching[0].schDep:matching[0].schArr):null
+    const diff=scheduled?Math.round((event.at-scheduled)/60000):null
+    const signed=diff==null?'—':diff>0?'+'+diff:diff===0?'RT':String(diff)
+    const service=event && legs.filter(x=>x[0]===n && x[13]===l[13])
+    const matched=event && performanceFor(service,distances,report,day0).latest
+    const last=matched && ms-matched.at<=1800000?matched:null
+    if(event) covered++
+    const format=t=>{
+      if(!t) return '—'
+      const offset=istParts(t).day-day
+      return fmtTime(t).slice(0,5)+(offset?' ('+(offset>0?'+':'')+offset+'d)':'')
+    }
+    const formation=composition(n,day0)
+    const [color,label]=classes[cls]
+    const body=`<tr><td><button data-sel="${esc(key)}" style="background:${color}" title="${esc(label)}">${esc(n)}</button>
+      <small>${esc(data.trains[n]?.name||label)}</small></td>
+      <td>${esc(l[1])} → ${esc(l[2])}<small>${hms(l[3]).slice(0,5)}–${hms(l[4]).slice(0,5)} · ${groups.length?'B'+groups.map(g=>g.slice(-1)).join('/'): 'Unassigned'}</small></td>
+      <td>${event?esc(event.code)+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr'):esc(reason)}
+      ${report?'<small>Updated '+format(report.stamp)+'</small>':''}</td>
+      <td>${format(scheduled)}</td><td>${format(event?.at)}</td><td>${signed}</td>
+      <td>${last?.avg!=null?Math.round(last.avg)+'<small>'+esc(last.a)+'–'+esc(last.b)+' · '+format(last.at)+'</small>':'—'}</td>
+      <td class="formation">${formation==='—'?'—':'<details><summary>View</summary>'+esc(formation)+'</details>'}</td>
+      <td>${live?'<button data-query="'+esc(key)+'" '+(e?.status==='loading'?'disabled':'')+'>Check</button>':'—'}</td></tr>`
+    buckets[direction].push({body,start:day0*DAY+l[3]})
+  }
+  $('su-coverage').textContent=count+' scheduled · '+covered+' with reported events · '+through+' spanning boards'
+  const html=Object.entries(buckets).map(([name,rows])=>{
+    if((dir && dir!==name) || (!dir && !rows.length && name==='UNASSIGNED')) return ''
+    return `<section data-dir="${name}"><h3>${name==='UNASSIGNED'?'Direction unassigned':name} · ${rows.length}</h3>
+      ${rows.length?`<table><thead><tr><th>Train</th><th>Scheduled leg</th><th>Last event</th><th>TT</th><th>Actual</th><th>Δ min</th><th>AVG</th><th>Coaches</th><th>Report</th></tr></thead><tbody>${rows.sort((a,b)=>a.start-b.start).map(x=>x.body).join('')}</tbody></table>`:'<p>No active trains for this selection.</p>'}</section>`
+  }).join('')
+  const box=$('su-body')
+  if(box._last!==html){
+    const scroll=new Map([...box.children].map(el=>[el.dataset.dir,el.scrollTop]))
+    const expanded=new Set([...box.querySelectorAll('details[open]')].map(el=>el.closest('tr').querySelector('[data-sel]').dataset.sel))
+    box.innerHTML=html
+    box._last=html
+    for(const el of box.querySelectorAll('details')) el.open=expanded.has(el.closest('tr').querySelector('[data-sel]').dataset.sel)
+    for(const el of box.children) el.scrollTop=scroll.get(el.dataset.dir)||0
+  }
+}
+$('su-tabs').innerHTML='<button data-board="">Division</button>'+MONITORING_GROUPS.map(g=>`<button data-board="${g.id}" title="${esc(g.description)}">${g.name}</button>`).join('')
+for(const key of ['premium','express','local']){
+  const [color,label]=classes[key]
+  $('su-class').add(new Option(label,key))
+  $('su-key').innerHTML+='<span style="color:'+color+'">● '+label+'</span> '
+}
+function switchBoard(id){
+  selectedBoard=id
+  for(const b of $('su-tabs').children) b.setAttribute('aria-pressed',String(id===b.dataset.board))
+  $('su-tabs').setAttribute('data-title',MONITORING_GROUPS.find(g=>g.id===id)?.description||'All boards')
+  $('su-body').scrollTop=0
+  for(const el of $('su-body').children) el.scrollTop=0
+  renderSupervisor()
+}
+$('open-supervisor').onclick=()=>{
+  if(!data) return
+  $('su-dir').value=$('direction').value
+  $('su-class').value=$('category').value
+  $('supervisor').showModal()
+  switchBoard($('section').value)
+}
+$('su-close').onclick=()=>$('supervisor').close()
+$('su-tabs').onclick=e=>{if(e.target.hasAttribute('data-board')) switchBoard(e.target.dataset.board)}
+$('su-dir').onchange=$('su-class').onchange=renderSupervisor
+$('su-body').onclick=async e=>{
+  const {sel,query}=e.target.dataset
+  const x=suEntries.get(sel||query)
+  if(!x) return
+  if(sel){
+    $('supervisor').close()
+    selectedDays.set(x.n,x.day)
+    pickTrain(x.n)
+    return
+  }
+  if(!query || !live) return
+  const entry={key:query,day:x.day,status:'loading',auto:'dated supervisor row'}
+  liveReports.set(query,entry)
+  if(liveReports.size>60) liveReports.delete(liveReports.keys().next().value)
+  renderSupervisor()
+  const result=await liveManager.request(x.n,x.day,x.variant)
+  if(liveReports.get(query)!==entry) return
+  if(!live) {liveReports.delete(query);return}
+  if(result.unavailable) Object.assign(entry,{status:'error',error:result.reason})
+  else Object.assign(entry,{status:'ok',report:result.report,cached:result.cached})
+  frame(true)
+}
+
+let blocks=[], registerVersion=0
+function renderBlocks(ms,dir){
+  const filtered=blocks.filter(r=>(!selectedBoard || r.board===selectedBoard) &&
+    (!dir || r.dir===dir || (r.dir==='BOTH' && dir!=='UNASSIGNED')))
+  const current=filtered.filter(r=>r.start<=ms && r.end>ms)
+  $('block-summary').textContent='Maintenance blocks · '+(!live?'Replay · hidden':!blocks.length?'No register loaded':
+    current.length+' within recorded times · '+filtered.length+' entries in view')
+  const format=at=>new Date(at+19800000).toISOString().slice(0,16).replace('T',' ')
+  const html=!live || !filtered.length?'':`<table><thead><tr><th>Board</th><th>Section</th><th>Line</th><th>Start IST</th><th>End IST</th><th>Recorded status</th><th>Reference</th></tr></thead><tbody>${filtered.map(r=>`<tr class="${current.includes(r)?'window':''}"><td>${groupLabel(r.board)}</td><td>${esc(r.a)}–${esc(r.b)}</td><td>${r.dir}</td><td>${format(r.start)}</td><td>${format(r.end)}</td><td>${esc(r.status)}</td><td>${esc(r.ref)}</td></tr>`).join('')}</tbody></table>`
+  const box=$('block-rows')
+  if(box._last!==html){box.innerHTML=html;box._last=html}
+}
+$('block-file').onchange=async e=>{
+  const file=e.target.files[0]
+  if(!file) return
+  const version=++registerVersion
+  blocks=[]
+  $('block-error').textContent=''
+  renderSupervisor()
+  try{
+    if(file.size>500000) throw new Error('Choose a register under 500 KB.')
+    const text=await file.text()
+    if(version!==registerVersion) return
+    blocks=parseRegister(text)
+  }catch(error){
+    if(version===registerVersion) $('block-error').textContent=error.message
+  }
+  renderSupervisor()
+}
+$('block-clear').onclick=()=>{
+  registerVersion++
+  blocks=[]
+  $('block-file').value=''
+  $('block-error').textContent=''
+  renderSupervisor()
 }
