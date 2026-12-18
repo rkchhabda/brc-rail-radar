@@ -97,3 +97,86 @@ export function classifyDelay(report) {
   if (delay <= 30) return 'late-30'
   return 'late-31'
 }
+
+export const hubs = {BRC:'Vadodara',BH:'Bharuch',ANND:'Anand',GDA:'Godhra'}
+export async function stationLookup(code, hours, fetchImpl=fetch, now=Date.now()) {
+  if (!Object.hasOwn(hubs,code) || ![1,3,6].includes(hours)) throw new Error('Invalid station or window')
+  const key = 'station/'+code+'/'+hours
+  const hit = cache.get(key)
+  if (hit && now-hit.at < CACHE_MS) return hit
+  if (now-last < SPACING_MS) throw new Error('Wait a few seconds before checking again')
+  last = now
+  const response = await fetchImpl('https://lokox.devh.in/api/v1/station/live',{
+    method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify({station:code,hrs:hours}),
+    signal:AbortSignal.timeout(12000), credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'
+  })
+  if (!response.ok) throw new Error('Station feed unavailable (HTTP '+response.status+')')
+  const result = {at:now,events:stationEvents(await response.json(),code)}
+  cache.set(key,result)
+  if (cache.size>30) cache.delete(cache.keys().next().value)
+  return result
+}
+
+// Station responses use "19:57, 18 Dec". Anchor the year to the dated
+// scheduled event, including trains that cross New Year at midnight.
+function stationTime(text, tt) {
+  const match = /^(\d\d?):(\d\d), (\d\d?) ([A-Z][a-z]{2})$/.exec(text)
+  if (!match || +match[1]>23 || +match[2]>59) return
+  const month = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').indexOf(match[4])
+  if (month<0) return
+  const yr = new Date(tt).getUTCFullYear()
+  for (const year of [yr,yr-1,yr+1]) {
+    const local = Date.UTC(year,month,+match[3],+match[1],+match[2])
+    if (new Date(local).getUTCDate()!==+match[3]) continue
+    const at = local-19800000
+    if (Math.abs(at-tt)<86400000) return at
+  }
+}
+export function stationEvents(raw,code) {
+  const d=raw?.data ?? raw
+  if (d?.station?.code!==code || !Array.isArray(d.trains)) throw new Error('Station response could not be verified')
+  const events=new Map()
+  for(const t of d.trains) {
+    const r=t?.live_data
+    if (!r || r.train_no!==t.number || !/^\d{5}$/.test(t.number)) continue
+    const stamp=Date.parse(r.last_update_isodate)
+    const match=/^(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})$/.exec(r.startDate)
+    if (!Number.isFinite(stamp) || !match) continue
+    const month='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').indexOf(match[2])
+    if (month<0) continue
+    const start=Date.UTC(+match[3],month,+match[1])/86400000
+    if(new Date(start*86400000).getUTCDate()!==+match[1]) continue
+    if (r.arrived===true && r.departed===true && stationTime(r.actDep,stamp)<stationTime(r.actArr,stamp)) continue
+    for(const arr of [true,false]) {
+      const tt=Date.parse(arr?r.scheduled_arrival:r.scheduled_departure)
+      if (!Number.isFinite(tt)) continue
+      const key=[t.number,start,arr?'arr':'dep',tt].join('/')
+      const at=stationTime(arr?r.actArr:r.actDep,tt)
+      const done=arr?r.arrived:r.departed
+      const state=r.cancelled===true?'Cancelled':r.diverted===true?'Diverted':''
+      events.set(key,events.has(key)?null:{stamp,state,at,done,platform:r.platform})
+    }
+  }
+  return events
+}
+
+export function boardReading(e,code,events,report,now) {
+  const tt=e.abs*1000-19800000
+  let item=events?.get([e.number,e.origin,e.type,tt].join('/'))
+  if(report && report.number===e.number && report.date===isoDate(e.origin) &&
+      (!item || report.stamp>item.stamp)) {
+    const rows=report.rows.filter(r=>r.code===code)
+    const r=rows[0], arr=e.type==='arr' || (e.type==='pass' && r?.schArr===tt)
+    if(rows.length===1 && (e.type==='pass')===!r.stops && (arr?r.schArr:r.schDep)===tt) {
+      item={stamp:report.stamp,at:arr?r.arr:r.dep,done:arr?r.arrObserved:r.depObserved,
+        platform:r.platform,state:report.cancelled?'Cancelled':report.diverted?'Diverted':''}
+    }
+  }
+  if(!item || !Number.isFinite(item.stamp) || item.stamp>now+120000) return {}
+  const {stamp,state,at,done,platform}=item
+  if(now-stamp>1800000) return {state:'Stale',stamp}
+  if(state) return {state,stamp}
+  const actual=done===true && at<=stamp && at<=now ? at : undefined
+  const expected=done===false && at>stamp && at>now ? at : undefined
+  return {stamp,platform,actual,expected,delta:actual==null?undefined:Math.round((actual-tt)/60000)}
+}

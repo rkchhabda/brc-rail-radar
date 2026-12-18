@@ -1,6 +1,6 @@
-import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, checkedDistances, performanceFor, averageKmh } from './sim.js?v=1e2'
-import { reportKey, PROVIDER, isoDate, classifyDelay } from './live.js?v=1e2'
-import { LiveDataManager } from './live-manager.js?v=1e2'
+import { DAY, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, checkedDistances, performanceFor, averageKmh } from './sim.js?v=1e3'
+import { reportKey, PROVIDER, hubs, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=1e3'
+import { LiveDataManager } from './live-manager.js?v=1e3'
 import { MAIN_SECTIONS, MONITORING_GROUPS } from './network-config.js'
 
 const $ = id => document.getElementById(id)
@@ -366,6 +366,7 @@ function frame(force) {
   if (force || performance.now() - lastInfo > 1000) {
     lastInfo = performance.now()
     renderInfo()
+    if ($('hub').open) drawBoard()
     updateManagementAndDashboard()
     drawReported()
   }
@@ -521,7 +522,8 @@ function liveSection(n, rows) {
   else if (e.status === 'error') body = `<p class="live-err">${esc(e.error)}</p>`
   else if (rep) {
     const inView = new Set(rows.map(r => r.code))
-    const shown = rep.rows.filter(r => inView.has(r.code) || data.stations[r.code])
+    const stops=rep.rows.map((r,i)=>inView.has(r.code)||data.stations[r.code]?i:-1).filter(i=>i>=0)
+    const shown=stops.length?rep.rows.slice(stops[0],stops.at(-1)+1):[]
     const lat = rep.latest
     body = `<div class="live-box ${rep.old ? 'old' : ''}">
       <dl><dt>Last update</dt><dd>${istClock(rep.stamp)} IST · ${Math.round(rep.ageMin)} min ago${rep.old ? ' · <b>OLD REPORT</b>' : ''}${e.cached ? ' · cached' : ''}</dd>
@@ -533,7 +535,7 @@ function liveSection(n, rows) {
         const obs = r.depObserved ? r.dep : r.arrObserved ? r.arr : undefined
         const sch = r.depObserved ? r.schDep : r.arrObserved ? r.schArr : (r.schDep ?? r.schArr)
         const est = obs === undefined ? (r.dep ?? r.arr) : undefined
-        return `<tr class="${r.code === rep.current ? 'now' : ''}"><td>${esc(r.code)}</td><td>${istClock(sch).slice(0, 5)}</td><td>${obs !== undefined ? '✓ ' + istClock(obs).slice(0, 5) : est !== undefined ? '<i>est ' + istClock(est).slice(0, 5) + '</i>' : ''}</td><td>${obs !== undefined ? minutes(r.depObserved ? r.delayDep : r.delayArr) : ''}</td></tr>`
+        return `<tr class="${r.code === rep.current ? 'now' : ''}"><td>${esc(r.code)}${r.stops?'':' · pass'}</td><td>${istClock(sch).slice(0, 5)}</td><td>${obs !== undefined ? '✓ ' + istClock(obs).slice(0, 5) : est !== undefined ? '<i>est ' + istClock(est).slice(0, 5) + '</i>' : ''}</td><td>${obs !== undefined ? minutes(r.depObserved ? r.delayDep : r.delayArr) : ''}</td></tr>`
       }).join('')}</table>` : '<p class="hint">The report has no stations within this map.</p>'}</div>`
   }
   return `<h3>Live report <span class="tag fb">unofficial</span></h3>
@@ -617,7 +619,7 @@ function renderInfo() {
     const fac = (data.facilities[c] || [])
     const content = `<h2>${esc(s[2])}</h2><div>${esc(c)} · ${esc(s[4])}</div>
       <dl><dt>Coordinates</dt><dd>${s[1].toFixed(4)}, ${s[0].toFixed(4)} (TrainRadar / OSM)</dd><dt>Timetable references</dt><dd>${s[3] || 'not matched in timetable'}</dd></dl>
-      <h3>Next 2 hours (scheduled)</h3>
+      ${Object.hasOwn(hubs,c)?'<button data-board>Arrival &amp; departure board</button>':''}<h3>Next 2 hours (scheduled)</h3>
       ${board.length ? `<table><tr><th>Time</th><th>Train</th><th></th><th>From/To</th></tr>${board.map(e => `<tr class="${e.type === 'pass' ? 'pass' : ''}">
       <td>${hms(e.abs)}</td><td><a href="#info" data-tr="${esc(e.number)}">${esc(e.number)}</a>${e.src ? ' <span class="tag fb">TR</span>' : ''}</td><td>${e.type === 'dep' ? 'Dep' : e.type === 'pass' ? 'Pass' : 'Arr' + (e.dwell ? ' +' + Math.round(e.dwell / 60) + 'm' : '')}</td><td>${esc(e.other)}</td></tr>`).join('')}</table>` : '<p class="hint">No scheduled events in the next two hours for the current filters.</p>'}
       ${fac.length ? `<h3>Public reference lines (unreviewed)</h3>${fac.map(f => `<p class="hint">p.${esc(f.page)} · ${esc(f.category)}: ${esc(f.text)}</p>`).join('')}` : ''}`
@@ -752,6 +754,7 @@ function bindControls() {
   for (const [list, items] of [['stationlist', st], ['trainlist', tr]]) for (const [k, v] of items) { const o = document.createElement('option'); o.value = k; o.label = v; $(list).append(o) }
   search('stationq', st, pickStation); search('trainq', tr, pickTrain)
   document.addEventListener('keydown', e => {
+    if ($('hub').open) return
     if (e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'Escape' && e.target.matches('input,select,textarea'))) return
     const key = e.key.toLowerCase()
     if (key === 'b') toggleSidebar()
@@ -773,11 +776,12 @@ function bindControls() {
   info.addEventListener('pointerdown', () => { infoHold = true })
   window.addEventListener('pointerup', () => { setTimeout(() => { infoHold = false }, 0) })
   info.addEventListener('click', e => {
-    const t = e.target.closest('a[data-st],a[data-tr],button[data-live],button[data-live-day]')
+    const t = e.target.closest('button[data-board],a[data-st],a[data-tr],button[data-live],button[data-live-day]')
     if (!t) return
     e.preventDefault()
     infoHold = false
-    if (t.dataset.st) pickStation(t.dataset.st)
+    if (t.hasAttribute('data-board')) openBoard(selStation)
+    else if (t.dataset.st) pickStation(t.dataset.st)
     else if (t.dataset.tr) pickTrain(t.dataset.tr)
     else if (t.dataset.live && selTrain) checkLive(selTrain)
     else if (t.dataset.liveDay && selTrain) { selectionRevision++; selectedDays.set(selTrain, liveEntry(selTrain).day + Number(t.dataset.liveDay)); infoHold = false; renderInfo(); drawReported() }
@@ -959,3 +963,71 @@ init().catch(err => {
   if ($('count')) $('count').textContent = 'Schedule unavailable'
   $('note').textContent = 'Local schedule could not be loaded. Check that the backend is running (START_APP) and that the import has been run.'
 })
+
+let hubCode='BRC'
+function openBoard(c) {
+  if (!data) return
+  hubCode=c
+  if (!$('hub').open) $('hub').showModal()
+  $('hub-tabs').innerHTML=Object.entries(hubs).map(([id,name])=>`<button data-hub="${id}" aria-pressed="${c===id}">${name} · ${id}</button>`).join('')
+  $('hub-scroll').scrollTop=0
+  drawBoard()
+}
+$('open-board').onclick=()=>openBoard(Object.hasOwn(hubs,selStation)?selStation:hubCode)
+$('hub-tabs').onclick=e=>{if(e.target.dataset.hub) openBoard(e.target.dataset.hub)}
+$('hub-close').onclick=()=>$('hub').close()
+const feeds=new Map()
+const hubKey=()=>hubCode+'/'+$('hub-hours').value
+$('hub-live').onclick=async()=>{
+  if (!live) return
+  const key=hubKey()
+  feeds.set(key,{message:'Checking Loko…'})
+  drawBoard()
+  try { feeds.set(key,await stationLookup(hubCode,+$('hub-hours').value)) }
+  catch(err) { feeds.set(key,{message:err.message+' · Timetable retained'}) }
+  drawBoard()
+}
+$('hub-hours').onchange=$('hub-type').onchange=()=>openBoard(hubCode)
+$('hub-rows').onclick=e=>{
+  const t=e.target.closest('button[data-run]')
+  if (!t) return
+  $('hub').close()
+  selectedDays.set(t.dataset.run,+t.dataset.origin)
+  pickTrain(t.dataset.run)
+}
+
+function drawBoard() {
+  const ms=simNow(), {day,tod}=istParts(ms)
+  const feed=live?feeds.get(hubKey()):null
+  $('hub-live').disabled=!live || feed?.message==='Checking Loko…'
+  const type=$('hub-type').value
+  const rows=stationBoard(legs,hubCode,day,tod,+$('hub-hours').value*3600,3600)
+  const passes=new Set(rows.filter(e=>e.type==='pass').map(e=>[e.number,e.origin,e.abs,e.variant].join('/')))
+  const time=at=>{
+    if(at==null) return '—'
+    const diff=istParts(at).day-day
+    return fmtTime(at).slice(0,5)+(diff?' ('+(diff>0?'+':'')+diff+'d)':'')
+  }
+  let covered=0,total=0
+  const html=rows.map(e=>{
+    if(type && e.type!==type) return ''
+    if(e.type==='dep' && passes.has([e.number,e.origin,e.abs,e.variant].join('/'))) return ''
+    const key=reportKey(e.number,e.origin,PROVIDER,e.variant)
+    const rep=live && (liveReports.get(key)?.report || liveReports.get(reportKey(e.number,e.origin,PROVIDER,''))?.report)
+    const r=boardReading(e,hubCode,feed?.events,rep,ms)
+    total++
+    if(r.actual!=null || r.expected!=null) covered++
+    const event={arr:'Arrival',dep:'Departure',pass:'Pass'}[e.type]
+    const direction=e.type==='dep'?'to ':'from '
+    return `<tr><td><button data-run="${esc(e.number)}" data-origin="${e.origin}" title="Open train · origin ${isoDate(e.origin)}">${esc(e.number)}</button> ${esc(data.trains[e.number]?.name||'')}</td>
+      <td>${event}<small>${direction}${esc(e.other)}</small></td>
+      <td>${time(e.abs*1000-19800000)}</td><td class="observed">${time(r.actual)}</td>
+      <td class="forecast">${time(r.expected)}</td><td>${r.delta==null?'—':(r.delta>0?'+':'')+r.delta}</td>
+      <td>${esc(r.platform||'—')}</td><td>${r.state||''} ${time(r.stamp)}</td></tr>`
+  }).join('') || (type==='pass'?'<tr><td colspan="8">No explicit pass timings in this timetable window.</td></tr>':'<tr><td colspan="8">No scheduled events in this window.</td></tr>')
+  const output=$('hub-rows')
+  if(output._last!==html){output.innerHTML=html;output._last=html}
+  const status=!live?'Replay · timetable only':feed?.message || (feed?.at?'Checked '+time(feed.at):'Check live station for updates')
+  const message=isoDate(day)+' · '+time(ms)+' IST · '+status+' · '+covered+'/'+total+' events with actual or expected times'
+  if($('hub-state').textContent!==message) $('hub-state').textContent=message
+}

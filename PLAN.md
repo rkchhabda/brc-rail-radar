@@ -51,7 +51,7 @@ Start with the existing public dashboard. Phase 1D review continues in parallel.
 
 ### 1E.2 — Speed display and timing comparison
 
-**Implemented 18 December 2026** — [Results and limitations](PHASE_1E2.md). Public map and train panel tested with synthetic observations. Instantaneous speed and model estimates remain disabled. Next is the BRC and BH station board pilot in 1E.3.
+**Implemented 18 December 2026** — [Results and limitations](PHASE_1E2.md). Public map and train panel tested with synthetic observations. Instantaneous speed and model estimates remain disabled. The four-station pilot follows in 1E.3.
 
 | Display | Evidence and calculation | When unavailable |
 |---|---|---|
@@ -66,8 +66,10 @@ Start with the existing public dashboard. Phase 1D review continues in parallel.
 
 ### 1E.3 — Intermediate stations and station boards
 
+**Four-station pilot implemented 18 December 2026** — [Board usage and verification](PHASE_1E3.md). The public snapshot supplies dated events. Live station reports are requested on demand. Train reports now include intermediate rows between matched points. Separate station schedule reconciliation and the bidirectional non-stop endpoint comparison remain open.
+
 - Inspect `/api/v1/train/live/nostop` against `/api/v1/train/schedule` for BH–BRC in both directions. Determine whether each intermediate point has a reported pass, a prediction, a timetable entry or only a station name. Never infer an observed pass from geometry.
-- Pilot `/api/v1/station/live` and `/api/v1/station/schedule` at BRC and BH. Show departures, passes and arrivals where supported, with a selectable window, report time and coverage. Link station rows back to the correct dated train. Retain the offline schedule when a lookup fails.
+- Pilot `/api/v1/station/live` and `/api/v1/station/schedule` at BRC, BH, ANND and GDA. Show departures, passes and arrivals where supported, with a selectable window, report time and coverage. Link station rows back to the correct dated train. Retain the offline schedule when a lookup fails.
 - Check route geometry and station coordinates where needed. Use reviewed route lengths along the actual alignment. Do not use endpoint straight-line distances for speed.
 
 ### 1E.4 — Section performance and delay history

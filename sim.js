@@ -58,7 +58,7 @@ export function along(m, f, reversed) {
 }
 
 // Scheduled events at a station inside [now, now + span] (absolute seconds since IST epoch day 0).
-export function stationBoard(legs, code, day, tod, span = 7200) {
+export function stationBoard(legs, code, day, tod, span = 7200, lookback = 60) {
   const now = day * DAY + tod, out = []
   for (const leg of legs) {
     const [n, a, b, start, end, dwell, mask, src] = leg
@@ -66,18 +66,18 @@ export function stationBoard(legs, code, day, tod, span = 7200) {
     if (a === code) events.push({ at: start, type: 'dep' })
     if (b === code) events.push({ at: end, type: leg[12] === 'pass' ? 'pass' : 'arr', dwell })
     for (const e of events) {
-      for (let j = 0; j < 3; j++) {
-        const origin = day - j, abs = origin * DAY + e.at
-        if (abs < now - 60 || abs > now + span) continue
+      for (let origin = Math.ceil((now-lookback-e.at)/DAY); origin <= Math.floor((now+span-e.at)/DAY); origin++) {
+        const abs = origin * DAY + e.at
+        if (abs < now - lookback || abs > now + span) continue
         if (!(mask & (1 << weekday(origin)))) continue
-        out.push({ number: n, type: e.type, abs, dwell: e.dwell || 0, other: e.type === 'dep' ? b : a, src })
+        out.push({ origin, variant:leg[13], number: n, type: e.type, abs, dwell: e.dwell || 0, other: e.type === 'dep' ? b : a, src })
       }
     }
   }
-  // Collapse arrival + following departure of the same train at the same station.
+  // Preserve arrivals and departures separately, removing duplicate leg records.
   out.sort((x, y) => x.abs - y.abs || (x.type === 'dep') - (y.type === 'dep'))
   const seen = new Set()
-  return out.filter(e => { const k = e.number + e.type + e.abs; if (seen.has(k)) return false; seen.add(k); return true })
+  return out.filter(e => { const k = [e.number,e.origin,e.type,e.abs,e.variant].join("/"); if (seen.has(k)) return false; seen.add(k); return true })
 }
 
 // Phase 1E.2. Rounded km from public timetable columns, used only to
