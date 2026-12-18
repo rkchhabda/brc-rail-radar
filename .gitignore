@@ -1,0 +1,7 @@
+*.pdf
+*.sqlite*
+*.png
+*.log
+__pycache__/
+.venv/
+
