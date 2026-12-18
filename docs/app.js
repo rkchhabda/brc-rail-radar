@@ -642,7 +642,7 @@ function renderInfo() {
       ${t.speed ? `<dt>Max speed</dt><dd>${esc(t.speed)}</dd>` : ''}${t.category_source ? `<dt>Category from</dt><dd>${esc(t.category_source)}</dd>` : ''}</dl>
       <h3>Scheduled timing points in view</h3>
       <table><tr><th>Station</th><th>Arr</th><th>Dep</th><th></th></tr>${rows.map(x => `<tr class="${x.kind === 'pass' ? 'pass' : ''} ${r && (x.code === r.leg[1] || x.code === r.leg[2]) ? 'now' : ''}">
-      <td><a href="#info" data-st="${esc(x.code)}">${esc(x.code)}</a></td><td>${x.arr != null ? hms(x.arr) : ''}</td><td>${x.dep != null ? hms(x.dep) : ''}</td><td>${x.kind === 'pass' ? 'pass' : x.kind === 'halt' ? 'halt' : ''}${x.src ? ' · TR' : ''}</td></tr>`).join('')}</table>
+      <td><a href="#station=${encodeURIComponent(x.code)}" data-st="${esc(x.code)}">${esc(x.code)}</a></td><td>${x.arr != null ? hms(x.arr) : ''}</td><td>${x.dep != null ? hms(x.dep) : ''}</td><td>${x.kind === 'pass' ? 'pass' : x.kind === 'halt' ? 'halt' : ''}${x.src ? ' · TR' : ''}</td></tr>`).join('')}</table>
       ${liveSection(n, rows)}
       <p class="hint">Map positions are scheduled only. Unmatched timetable timing rows are omitted; legs are drawn only over mapped, connected track.</p>`
     if (box._content !== content) { box.innerHTML = content; box._content = content }
@@ -659,13 +659,41 @@ function renderInfo() {
       <dl><dt>Coordinates</dt><dd>${s[1].toFixed(4)}, ${s[0].toFixed(4)} (TrainRadar / OSM)</dd><dt>Timetable references</dt><dd>${s[3] || 'not matched in timetable'}</dd></dl>
       ${Object.hasOwn(hubs,c)?'<button data-board>Arrival &amp; departure board</button>':''}<h3>Next 2 hours (scheduled)</h3>
       ${board.length ? `<table><tr><th>Time</th><th>Train</th><th></th><th>From/To</th></tr>${board.map(e => `<tr class="${e.type === 'pass' ? 'pass' : ''}">
-      <td>${hms(e.abs)}</td><td><a href="#info" data-tr="${esc(e.number)}">${esc(e.number)}</a>${e.src ? ' <span class="tag fb">TR</span>' : ''}</td><td>${e.type === 'dep' ? 'Dep' : e.type === 'pass' ? 'Pass' : 'Arr' + (e.dwell ? ' +' + Math.round(e.dwell / 60) + 'm' : '')}</td><td>${esc(e.other)}</td></tr>`).join('')}</table>` : '<p class="hint">No scheduled events in the next two hours for the current filters.</p>'}
+      <td>${hms(e.abs)}</td><td><a href="#train=${encodeURIComponent(e.number)}" data-origin="${e.origin}" data-tr="${esc(e.number)}">${esc(e.number)}</a>${e.src ? ' <span class="tag fb">TR</span>' : ''}</td><td>${e.type === 'dep' ? 'Dep' : e.type === 'pass' ? 'Pass' : 'Arr' + (e.dwell ? ' +' + Math.round(e.dwell / 60) + 'm' : '')}</td><td>${esc(e.other)}</td></tr>`).join('')}</table>` : '<p class="hint">No scheduled events in the next two hours for the current filters.</p>'}
       ${fac.length ? `<h3>Public reference lines (unreviewed)</h3>${fac.map(f => `<p class="hint">p.${esc(f.page)} · ${esc(f.category)}: ${esc(f.text)}</p>`).join('')}` : ''}`
     if (box._content !== content) { box.innerHTML = content; box._content = content }
   }
 }
 
+// A board link may point outside the current map filters. Reveal the
+// service before deriving its status from the filtered map.
+function revealSelection(n,c){
+  $('nav-message').textContent=''
+  const {day,tod}=istParts(simNow())
+  const active=n && activeRuns(legs.filter(l=>l[0]===n),day,tod).get(n)
+  const hidden=n ? (active ? !visible.includes(active.leg) ||
+    ($('direction').value && runInfo(active.leg,active.originDay).direction!==$('direction').value) ||
+    !!$('punctuality').value && !runs.has(n) : !visible.some(l=>l[0]===n)) :
+    !visible.some(l=>l[1]===c||l[2]===c)
+  if(!hidden) return
+  if(!$('section').value&&!$('direction').value&&!$('category').value&&!$('punctuality').value&&$('fallback').checked) return
+  for(const id of ['section','direction','category','punctuality']) $(id).value=''
+  $('fallback').checked=true
+  fitted=false
+  drawStatic()
+  $('nav-message').textContent='Map filters cleared to show '+(n||c)+'.'
+}
+function followRecord(){
+  const params=new URLSearchParams(location.hash.slice(1))
+  const n=params.get('train'), c=params.get('station')
+  if(n && legs.some(l=>l[0]===n)) pickTrain(n)
+  else if(c && Object.hasOwn(data.stations,c)) pickStation(c)
+  else if(n||c) $('nav-message').textContent='Record unavailable in this timetable.'
+  else return false
+  return true
+}
 function pickTrain(n) {
+  revealSelection(n,null)
   if (selTrain !== n) selectionRevision++
   infoHold = false
   $('refresh-live').textContent = 'Check active train report'
@@ -678,6 +706,7 @@ function pickTrain(n) {
 function pickStation(c) {
   selectionRevision++
   if (!data.stations[c]) return
+  revealSelection(null,c)
   infoHold = false
   selStation = c; selTrain = ''; $('stationq').value = c; $('trainq').value = ''
   highlight(); frame(true)
@@ -688,6 +717,7 @@ function pickStation(c) {
 function toggleSidebar(force) {
   const collapsed = typeof force === 'boolean' ? force : !document.body.classList.contains('sidebar-collapsed')
   document.body.classList.toggle('sidebar-collapsed', collapsed)
+  $('side-toggle').setAttribute('aria-expanded',String(!collapsed))
   $('side-toggle').setAttribute('aria-label', (collapsed ? 'Expand' : 'Collapse') + ' sidebar')
   localStorage.setItem('brc-sidebar-collapsed', collapsed ? '1' : '0')
   setTimeout(() => { const svg = $('map'); const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); fit() }, 260)
@@ -697,6 +727,7 @@ function toggleDashboard(force) {
   const collapsed = typeof force === 'boolean' ? force : !$('right-panel').classList.contains('collapsed')
   $('right-panel').classList.toggle('collapsed', collapsed)
   $('right-panel-toggle').textContent = collapsed ? '◂' : '▸'
+  $('right-panel-toggle').setAttribute('aria-expanded',String(!collapsed))
   $('right-panel-toggle').setAttribute('aria-label', (collapsed ? 'Expand' : 'Collapse') + ' right panel')
   localStorage.setItem('brc-dashboard-collapsed', collapsed ? '1' : '0')
   setTimeout(() => { const svg = $('map'); const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); fit() }, 260)
@@ -752,7 +783,7 @@ function bindControls() {
   if ($('live')) $('live').onclick = () => { if (movement.value === 'historical') movement.value = 'scheduled'; $('refresh-live').textContent = 'Check active train report'; live = true; paused = false; rate = 1; $('speed').value = '1'; $('replay').value = ''; $('pause').textContent = 'Pause'; $('pause').classList.remove('on'); frame(true) }
   if ($('speed')) $('speed').onchange = () => { movement.value = 'historical'; setSim(simNow()); rate = Number($('speed').value) }
   if ($('replay')) $('replay').onchange = () => { if ($('replay').value) { movement.value = 'historical'; const v = $('replay').value; setSim(Date.parse((v.length === 16 ? v + ':00' : v) + '+05:30')) } }
-  if ($('full')) $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+  if ($('full')) $('full').onclick = toggleFull
   document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen' })
   if ($('mode')) $('mode').onchange = () => { mode = $('mode').value; fitted = false; drawStatic() }
   if ($('section')) $('section').onchange = () => { fitted = false; drawStatic(); setTimeout(fit, 50) }
@@ -776,6 +807,7 @@ function bindControls() {
   if ($('refresh-live')) $('refresh-live').onclick = () => refreshVisibleReports()
   const search = (id, choices, pick) => {
     const go = () => {
+      $('nav-message').textContent=''
       const v = $(id).value.trim().toUpperCase(); if (!v) return
       const hit = choices.find(([k, name]) => k === v || (name || '').toUpperCase() === v)
       if (hit) pick(hit[0])
@@ -785,6 +817,7 @@ function bindControls() {
       if (e.key !== 'Enter') return
       const v = $(id).value.trim().toUpperCase(), hit = choices.find(([k, name]) => k.startsWith(v) || (name || '').toUpperCase().includes(v))
       if (v && hit) { e.preventDefault(); pick(hit[0]) }
+      else if(v) $('nav-message').textContent='No match in this timetable.'
     })
   }
   const st = Object.entries(data.stations).map(([k, v]) => [k, v[2]])
@@ -804,23 +837,24 @@ function bindControls() {
       const select = $('colour-mode'), values = ['category', 'punctuality', 'direction', 'availability']
       select.value = values[(values.indexOf(select.value) + 1) % values.length]
       legend()
-    } else if (e.key === 'Escape') { selectionRevision++; selTrain = selStation = ''; $('stationq').value = $('trainq').value = ''; $('info')._content = null; $('timing-content').textContent = 'Select a train.'; highlight(); $('info').innerHTML = '<p class="hint">Select a train or station on the map, or search above.</p>' }
+    } else if (e.key === 'Escape') { $('nav-message').textContent=''; selectionRevision++; selTrain = selStation = ''; $('stationq').value = $('trainq').value = ''; $('info')._content = null; $('timing-content').textContent = 'Select a train.'; highlight(); $('info').innerHTML = '<p class="hint">Select a train or station on the map, or search above.</p>' }
   })
   const info = $('info')
   $('refresh-live').textContent = 'Check active train report'
   if (window.innerWidth <= 760 && localStorage.getItem('brc-dashboard-collapsed') === null) toggleDashboard(true)
   if (window.innerWidth <= 760 && localStorage.getItem('brc-sidebar-collapsed') === null) toggleSidebar(true)
-  if (STATIC && legs.every(l => l[7] === 1)) $('fallback').closest('label').hidden = true
+  if (legs.every(l => l[7] === 1)) $('fallback').closest('label').hidden = true
   info.addEventListener('pointerdown', () => { infoHold = true })
+  window.addEventListener('pointercancel',()=>{infoHold=false})
   window.addEventListener('pointerup', () => { setTimeout(() => { infoHold = false }, 0) })
   info.addEventListener('click', e => {
     const t = e.target.closest('button[data-board],a[data-st],a[data-tr],button[data-live],button[data-live-day]')
-    if (!t) return
+    if (!t || (t.matches('a') && (e.ctrlKey||e.metaKey||e.shiftKey||e.altKey))) return
     e.preventDefault()
     infoHold = false
     if (t.hasAttribute('data-board')) openBoard(selStation)
     else if (t.dataset.st) pickStation(t.dataset.st)
-    else if (t.dataset.tr) pickTrain(t.dataset.tr)
+    else if (t.dataset.tr) { selectedDays.set(t.dataset.tr,+t.dataset.origin); pickTrain(t.dataset.tr) }
     else if (t.dataset.live && selTrain) checkLive(selTrain)
     else if (t.dataset.liveDay && selTrain) { selectionRevision++; selectedDays.set(selTrain, liveEntry(selTrain).day + Number(t.dataset.liveDay)); infoHold = false; renderInfo(); drawReported() }
   })
@@ -884,6 +918,8 @@ function sectionTrainLegs(section) {
 
 function updateManagementAndDashboard() {
   const active = activeTrainNumbers()
+  const kpis=[...document.querySelectorAll('.kpi span')]
+  const prior=kpis.map(el=>el.textContent)
   const counts = { right: 0, 'late-10': 0, 'late-30': 0, 'late-31': 0, 'no-report': 0, up: 0, down: 0, cancelled: 0 }
   for (const number of active) {
     const r = runs.get(number)
@@ -903,6 +939,12 @@ function updateManagementAndDashboard() {
   $('kpi-late30').textContent = counts['late-30']
   $('kpi-late31').textContent = counts['late-31']
   $('kpi-noreport').textContent = counts['no-report']
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    kpis.forEach((el,i)=>{
+      if(prior[i]!==el.textContent && prior[i]!=='–')
+        el.parentElement.animate([{background:'#24565b'},{background:getComputedStyle(el.parentElement).backgroundColor}],{duration:650})
+    })
+  }
 
   const rows=MONITORING_GROUPS.map(g=>({id:g.id,name:g.name,title:g.description}))
   const body = $('status-table').querySelector('tbody')
@@ -978,7 +1020,8 @@ async function init() {
   if (localStorage.getItem('brc-sidebar-collapsed') === '1') toggleSidebar(true)
   if (localStorage.getItem('brc-dashboard-collapsed') === '1') toggleDashboard(true)
   bindControls(); legend(); drawStatic(); health()
-  if (VIEW.get('view')==='boards'){
+  window.addEventListener('hashchange',followRecord)
+  if (!followRecord() && VIEW.get('view')==='boards'){
     $('su-cycle').checked=true
     openSupervisor('four')
   }
@@ -1288,7 +1331,7 @@ function fourBoards(buckets,dir){
         ${rows.length?`<div class="board-scroll" tabindex="0" aria-label="${g.name} ${name}" data-scroll="${g.id}-${d}">${rows.map(r=>r.compact).join('')}</div>`:''}</div>`
     }).join('')
     return `<article class="board-panel" data-panel="${g.id}">
-      <div class="board-title"><button data-focus="${g.id}" title="${esc(g.description)} · Open full board">${g.name} ›</button>
+      <div class="board-title"><button data-focus="${g.id}" title="${esc(g.description)} · Open full board"><span class="board-code">${g.name.split(" ")[0]}</span> Board ›</button>
         <span>${all.length} scheduled · ${all.filter(r=>r.reported).length} reported · ${boardRT(all)}</span></div>
       <div class="board-cols board-labels"><span>Train</span><span>Leg · TT end</span><span>Last event</span><span>TT</span><span>Actual</span><span>Δ min</span><span>AVG</span><span>Report</span></div>
       ${lists}</article>`
@@ -1311,6 +1354,19 @@ function compactTrain({l,key,color,label,format,day0,scheduled,event,matching,de
     <span title="${last?esc(last.a+'–'+last.b)+' · '+format(last.at)+' · km/h':'No matched interval'}">${last?.avg!=null?Math.round(last.avg):'—'}</span>
     ${live&&!feed?`<button data-query="${esc(key)}" aria-label="Check report for ${esc(l[0])}" ${e?.status==='loading'?'disabled':''}>Check</button>`:'<span>—</span>'}</div>`
 }
+
+// Round the viewport down to complete rows when the direction list overflows.
+const bandSize=new ResizeObserver(entries=>{
+  for(const {target} of entries){
+    const pane=target.querySelector('.board-scroll')
+    if(!pane || !target.isConnected) continue
+    const space=target.clientHeight-target.firstElementChild.offsetHeight
+    const rows=[...pane.children]
+    const last=rows.filter(r=>r.offsetTop+r.offsetHeight<=space+1).at(-1)
+    pane.style.maxHeight=last?Math.min(space,last.offsetTop+last.offsetHeight)+'px':''
+    target.firstElementChild.classList.toggle('more',pane.scrollHeight>pane.clientHeight+1)
+  }
+})
 
 // Page long lists without requesting reports or disturbing keyboard navigation.
 function advanceLists(){
@@ -1400,7 +1456,14 @@ function renderSupervisor(){
     const panes=()=>box.querySelectorAll('section,[data-scroll]')
     const scroll=new Map([...panes()].map(el=>[el.dataset.scroll||el.dataset.dir,el.scrollTop]))
     const expanded=new Set([...box.querySelectorAll('details[open]')].map(el=>el.closest('tr').querySelector('[data-sel]').dataset.sel))
+    const prior=new Map([...box.querySelectorAll('.board-run')].map(r=>[r.querySelector('[data-sel]').dataset.sel,r.textContent]))
+    bandSize.disconnect()
     box.innerHTML=html
+    for(const band of box.querySelectorAll('.direction-band')) bandSize.observe(band)
+    if(prior.size) for(const row of box.querySelectorAll('.board-run')){
+      const key=row.querySelector('[data-sel]').dataset.sel
+      if(prior.get(key)!==row.textContent) row.classList.add('updated')
+    }
     box._last=html
     for(const el of box.querySelectorAll('details')) el.open=expanded.has(el.closest('tr').querySelector('[data-sel]').dataset.sel)
     for(const el of panes()) el.scrollTop=scroll.get(el.dataset.scroll||el.dataset.dir)||0
@@ -1415,6 +1478,8 @@ for(const key of ['premium','express','local']){
 function switchBoard(id){
   selectedBoard=id
   $('su-body').classList.toggle('four',id==='four')
+  $('su-body').classList.toggle('entering',id==='four')
+  if(id==='four') setTimeout(()=>$('su-body').classList.remove('entering'),450)
   $('supervisor').classList.toggle('board-view',id==='four')
   for(const b of $('su-tabs').children) b.setAttribute('aria-pressed',String(id===b.dataset.board))
   $('su-tabs').setAttribute('data-title',MONITORING_GROUPS.find(g=>g.id===id)?.description||'All boards')
@@ -1432,13 +1497,23 @@ function openSupervisor(board){
 }
 $('open-supervisor').onclick=()=>openSupervisor($('section').value)
 $('open-four').onclick=()=>openSupervisor('four')
-$('su-full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+async function toggleFull(){
+  try{
+    if(document.fullscreenElement) await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  }catch{
+    const btn=$('supervisor').open?$('su-full'):$('full')
+    btn.textContent='Use browser full screen'
+  }
+}
+$('su-full').onclick=toggleFull
 document.addEventListener('fullscreenchange',()=>{$('su-full').textContent=document.fullscreenElement?'Exit full screen':'Full screen'})
 $('su-close').onclick=()=>$('supervisor').close()
 $('su-tabs').onclick=e=>{if(e.target.hasAttribute('data-board')) switchBoard(e.target.dataset.board)}
 $('su-dir').onchange=$('su-class').onchange=renderSupervisor
 $('su-body').onclick=async e=>{
-  if(e.target.dataset.focus) return switchBoard(e.target.dataset.focus)
+  const board=e.target.closest('[data-focus]')
+  if(board) return switchBoard(board.dataset.focus)
   const {sel,query}=e.target.dataset
   const x=suEntries.get(sel||query)
   if(!x) return
