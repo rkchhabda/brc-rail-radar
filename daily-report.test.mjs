@@ -231,7 +231,7 @@ test('report figures match the Yesterday view for every date in docs/actuals', (
 })
 
 test('acceptance: 2026-12-17 report matches the Yesterday view (provisional date)', () => {
-  const rep = realReports.find(r => r.meta.date === '2026-12-17')
+  const rep = JSON.parse(readFileSync(new URL('./test-fixtures/actuals-2026-12-17.json', import.meta.url), 'utf8')) // frozen copy: docs/actuals changes daily
   assert.ok(rep, '2026-12-17 actuals present')
   assert.equal(rep.meta.provisional, true, '17 Dec should be provisional')
   const entriesList = directEntries(rep)
