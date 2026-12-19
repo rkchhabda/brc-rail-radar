@@ -428,7 +428,7 @@ footer label,footer #health{font-size:.77rem}
 #run-mode select{font-size:.7rem;padding:.15rem .3rem;max-width:100%}
 #yesterday-list{margin-top:.45rem;max-height:18rem;overflow:auto}
 #exit-lines{display:flex;flex-direction:column;gap:.1rem;margin-top:.25rem}
-#exit-lines[hidden]{display:none}
+#exit-lines[hidden],#exit-lines .y-pick[hidden]{display:none}
 #exit-lines .y-pick{all:unset;cursor:pointer;font-size:.68rem;color:#cfe0ea;padding:.1rem;border-radius:4px;font-variant-numeric:tabular-nums}
 #exit-lines .y-pick:hover,#exit-lines .y-pick:focus-visible{background:#16334a;outline:1px solid #38a392}
 #exit-lines .y-pick[aria-pressed=true]{color:#a2f6e3}

@@ -9,9 +9,11 @@ Plan and decisions: "BRC Division punctuality monitoring plan" (Claude Doc kept 
 - Punctuality is judged at division exit: ST (to Mumbai), GER (to Ahmedabad), GDA (to Ratlam).
   CBY, KTNA, MDSA, EKNR, TDRD are terminal stations. Trains starting in the division are also
   judged on right-time start.
-- Estimated exits (no halt at ST/GER/GDA) stay out of the headline Exit RT and are shown on
-  their own line (validation 5-18 Dec 2026: median absolute error 6 min at ST, 4 min at GDA,
-  GER untestable). See validate_exit_estimates.mjs and ESTIMATES_IN_HEADLINE in yesterday.js.
+- Estimated exits (no halt at ST/GER/GDA) count in the headline Exit RT, shown apart from
+  measured ones, only while validate_exit_estimates.mjs gives a median absolute error of
+  5 min or less at every exit (18 Nov-18 Dec 2026, BJD inside the division: ST 5, GER 2,
+  GDA 3; ST was 6 over 5-18 Dec alone). Otherwise set ESTIMATES_IN_HEADLINE in yesterday.js
+  to false and show them on their own line.
 - Reporting day 00:00-24:00 IST. Passenger-carrying trains only (no SUB, no goods).
 - Board boundaries come only from network-config.js (MONITORING_GROUPS).
 - Time lost on a section crossing two boards is split by track km on each board (standing in

@@ -108,9 +108,10 @@ export const MAX_GAP = 180   // minutes: estimate only across a scheduled gap of
 export const MAX_KMH = 160   // a resolved route implying more than this is treated as unresolved
 export const EXIT_KINDS = ['measured', 'estimated', 'no-report', 'long-gap', 'unresolved', 'incomplete']
 // Estimated exits join the headline Exit RT only if validate_exit_estimates.mjs shows a median absolute
-// error of 5 minutes or less at every exit. Check of 05–18 Dec 2026: ST 6 min (618 cases), GDA 4 min
-// (239), GER no cases (through trains do not halt there), so they are shown on a separate line.
-export const ESTIMATES_IN_HEADLINE = false
+// error of 5 minutes or less at every exit. Check of 18 Nov–18 Dec 2026 (31 days, BJD inside the
+// division): ST 5 min (1,394 cases), GER 2 min (142), GDA 3 min (547), so they are included and the
+// headline shows measured and estimated apart. ST is on the threshold (6 min over 5–18 Dec alone).
+export const ESTIMATES_IN_HEADLINE = true
 
 const arrDelay = s => Number.isFinite(s[6]) ? s[6] : Number.isFinite(s[7]) ? s[7] : null
 const schAfter = s => Number.isFinite(s[3]) ? s[3] : s[2]   // leaving a halt
@@ -182,7 +183,7 @@ export function punctualityEntries(report, distances = {}, exits = EXITS) {
 
 // Exit RT: right time over trains with a measured or estimated delay, the two also counted apart.
 // Start RT: right time over origins with a reported departure.
-export function punctuality(list, { direction = '', group = '' } = {}) {
+export function punctuality(list, { direction = '', group = '', withEstimates = ESTIMATES_IN_HEADLINE } = {}) {
   const keep = e => (!direction || e.direction === direction) && (!group || e.group === group)
   const exit = list.filter(e => e.list === 'exit' && keep(e))
   const start = list.filter(e => e.list === 'start' && keep(e))
@@ -193,8 +194,8 @@ export function punctuality(list, { direction = '', group = '' } = {}) {
   const reasons = Object.fromEntries(EXIT_KINDS.slice(2).map(k => [k, exit.filter(e => e.kind === k).length]))
   const started = start.filter(e => e.kind === 'measured')
   return {
-    exit: { right: rt(measured) + (ESTIMATES_IN_HEADLINE ? rt(estimated) : 0),
-      valid: measured.length + (ESTIMATES_IN_HEADLINE ? estimated.length : 0), withEstimates: ESTIMATES_IN_HEADLINE,
+    exit: { right: rt(measured) + (withEstimates ? rt(estimated) : 0),
+      valid: measured.length + (withEstimates ? estimated.length : 0), withEstimates,
       measured: { right: rt(measured), valid: measured.length },
       estimated: { right: rt(estimated), valid: estimated.length },
       notCounted: exit.length - measured.length - estimated.length, reasons,
