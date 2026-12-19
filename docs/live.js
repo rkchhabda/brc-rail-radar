@@ -2,6 +2,8 @@
 // Loko terms: call only when a person acts; no polling, scraping or server-side automation;
 // at most 4 requests/second. This module therefore has no timers. Each request comes from
 // one click, is cached for 60 s and spaced at least 3 s from the previous one.
+// "Refresh live" (live-monitor.js) reads six station feeds per press, 3.5 s apart, at most once a minute.
+// Automatic refresh needs Loko's written partner approval first (https://loko.devh.in/contact).
 // Reports come from passenger apps (Where Is My Train by default). They are unofficial and
 // never alter the scheduled simulation.
 export const ENDPOINT = 'https://lokox.devh.in/api/v1/train/live/status'
@@ -119,7 +121,7 @@ export async function stationLookup(code, hours, fetchImpl=fetch, now=Date.now()
 
 // Station responses use "19:57, 18 Dec". Anchor the year to the dated
 // scheduled event, including trains that cross New Year at midnight.
-function stationTime(text, tt) {
+export function stationTime(text, tt) {
   const match = /^(\d\d?):(\d\d), (\d\d?) ([A-Z][a-z]{2})$/.exec(text)
   if (!match || +match[1]>23 || +match[2]>59) return
   const month = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').indexOf(match[4])

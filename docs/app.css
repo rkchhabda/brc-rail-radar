@@ -534,3 +534,7 @@ body.page-mode>:not(.page-view):not(script){display:none!important}
 .rv-doc .tl-key-clash{background:#888!important;outline:2px solid #000}
 @media print{.rv-doc .st-form,.rv-doc .st-win{display:none}.rv-doc .st-lost td{background:none;font-weight:700}}
 #yesterday-list td:first-child[class^="y-"]{cursor:pointer;text-decoration:underline dotted}
+.live-refresh{background:#14532d;color:#fff;border:1px solid #22c55e;border-radius:6px;padding:.15rem .6rem;font-weight:600;cursor:pointer}
+.live-refresh:disabled{opacity:.6;cursor:default}
+.live-refresh-state{font-size:.78rem;opacity:.85;margin:0 .5rem}
+.live-refresh-state.old{color:#fbbf24}

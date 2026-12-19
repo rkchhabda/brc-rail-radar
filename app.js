@@ -6,6 +6,7 @@ import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yeste
 import { context as lossContext, boardLoss, boardTable, boardTrains, netIndex } from './board-loss.js?v=b1'
 import { buildDailyReport, buildDailyReportCSV, BAND_LABEL } from './daily-report.js?v=d1'
 import { trainHistory } from './trend.js?v=t1'
+import { StationFeeds, refreshAll, LIVE_STATIONS, MIN_INTERVAL_MS } from './live-monitor.js?v=lm1'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
 
@@ -923,10 +924,57 @@ function ageReport(report) {
   report.old = report.ageMin > 30
   return report
 }
+// ---------------------------------------------------------------- live refresh (one press = six station feeds)
+const stationFeeds = new StationFeeds()
+const liveRefresh = { running: false, at: 0, step: 0, done: 0, problems: [] }
+function liveRefreshText(now = Date.now()) {
+  if (!live) return 'Replay · live off'
+  if (liveRefresh.running) return `Reading station ${liveRefresh.step}/${LIVE_STATIONS.length}…`
+  if (!liveRefresh.at) return 'Not refreshed yet'
+  const age = Math.round((now - liveRefresh.at) / 60000)
+  return `Live ${fmtTime(liveRefresh.at).slice(0, 5)} (${age ? age + ' min ago' : 'just now'}) · ${liveRefresh.done}/${LIVE_STATIONS.length} stations · ${stationFeeds.size} trains` +
+    (liveRefresh.problems.length ? ' · ' + liveRefresh.problems[0] : '')
+}
+function showLiveRefresh() {
+  const now = Date.now(), wait = Math.ceil((liveRefresh.at + MIN_INTERVAL_MS - now) / 1000)
+  for (const b of document.querySelectorAll('[data-live-refresh]')) {
+    b.disabled = !live || liveRefresh.running || wait > 0 || !navigator.onLine
+    b.textContent = liveRefresh.running ? 'Refreshing…' : wait > 0 ? `Refresh live (${wait}s)` : 'Refresh live'
+    b.hidden = b.id === 'now-refresh' && runMode !== 'now'
+  }
+  for (const s of document.querySelectorAll('.live-refresh-state')) {
+    s.textContent = liveRefreshText(now)
+    s.hidden = s.id === 'now-refresh-state' && runMode !== 'now'
+    s.classList.toggle('old', !!liveRefresh.at && now - liveRefresh.at > 15 * 60000)
+  }
+}
+async function refreshLive() {
+  if (!live || liveRefresh.running || Date.now() - liveRefresh.at < MIN_INTERVAL_MS) return
+  liveRefresh.running = true; liveRefresh.step = 0; showLiveRefresh()
+  try {
+    const r = await refreshAll(stationFeeds, { onProgress: i => { liveRefresh.step = i; showLiveRefresh() } })
+    liveRefresh.done = r.done; liveRefresh.problems = r.problems
+    if (r.problems.some(p => /busy|rate/i.test(p))) liveManager.backoffUntil = Date.now() + 60_000
+  } finally {
+    liveRefresh.running = false; liveRefresh.at = Date.now()
+    showLiveRefresh(); updateManagementAndDashboard(); renderSupervisor(); renderInfo(); frame(true)
+  }
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-live-refresh]')) refreshLive() })
+setInterval(showLiveRefresh, 1000)
+
+// Newest of: the train's own live report (Check) and the station feeds (Refresh live).
+function feedReport(n, day) {
+  if (!live) return null
+  const r = stationFeeds.report(n, day)
+  return r ? ageReport(r) : null
+}
 function currentReport(n) {
-  const entry = liveReports.get(keyFor(n, suggestedRunDay(n).day))
-  if (!live || !entry?.report || entry.day !== suggestedRunDay(n).day) return null
-  return ageReport(entry.report)
+  const day = suggestedRunDay(n).day
+  const entry = liveReports.get(keyFor(n, day))
+  const own = live && entry?.report && entry.day === day ? ageReport(entry.report) : null
+  const fromFeed = feedReport(n, day)
+  return own && (!fromFeed || own.stamp >= fromFeed.stamp) ? own : fromFeed || own
 }
 function reportStatus(number) {
   const report = currentReport(number)
@@ -2111,11 +2159,11 @@ function fourBoards(buckets,dir){
   }).join('')
 }
 
-function compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups}){
+function compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups,actualAt}){
   const leg=l[1]+'→'+l[2]
   const plan=format(((day0*DAY+l[4])-IST_OFFSET)*1000)
   const delta=diff==null?'':diff<=0?'rt':diff<=10?'minor':diff<=30?'late':'severe'
-  const status=event?event.code+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr')+(e.failed?' · cached':''):reason
+  const status=event?(event.event==='running'?'Near '+event.code:event.code+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr'))+(e?.failed?' · cached':''):reason
   const recovery=last?Math.round(last.recovery/60):0
   const trend=recovery?'<small class="'+(recovery>0?'rt':'severe')+'">'+(recovery>0?'Regained ':'Lost ')+Math.abs(recovery)+'</small>':''
   const detail=label+' · '+leg+' · '+groupText(groups)
@@ -2123,7 +2171,7 @@ function compactTrain({l,key,color,label,format,day0,scheduled,event,matching,de
     <button data-sel="${esc(key)}" style="background:${color}" title="${esc(detail)}">${esc(l[0])}</button>
     <span title="${esc(detail)}">${esc(leg)} ${plan}${trend}</span>
     <span title="${esc(status)}${report?' · Updated '+format(report.stamp):''}">${esc(status)}</span>
-    <span>${format(scheduled)}</span><span>${format(event?.at)}</span><strong class="${delta}">${signed}</strong>
+    <span>${format(scheduled)}</span><span>${format(actualAt)}</span><strong class="${delta}">${signed}</strong>
     <span title="${last?esc(last.a+'–'+last.b)+' · '+format(last.at)+' · km/h':'No matched interval'}">${last?.avg!=null?Math.round(last.avg):'—'}</span>
     ${live&&!feed?`<button data-query="${esc(key)}" aria-label="Check report for ${esc(l[0])}" ${e?.status==='loading'?'disabled':''}>Check</button>`:'<span>—</span>'}</div>`
 }
@@ -2170,7 +2218,9 @@ function renderSupervisor(){
     const n=l[0], cls=trainClass(data.trains[n])
     const day0=run.originDay, key=reportKey(n,day0,PROVIDER,l[13])
     const e=live && (feed?local:liveReports).get(key)
-    const report=e?.report && ageReport(e.report)
+    let report=e?.report && ageReport(e.report)
+    const fromFeed=!feed && feedReport(n,day0)
+    if(fromFeed && (!report || fromFeed.stamp>report.stamp)) report=fromFeed
     const info=runningInfo(l,report)
     const {direction,groups}=info
     for(const board of groups) membership.set(key+'/'+board,{board,n})
@@ -2185,7 +2235,8 @@ function renderSupervisor(){
     const dep=event?.event==='departed'
     const matching=event?report.rows.filter(r=>r.code===event.code && (dep?r.dep:r.arr)===event.at):[]
     const scheduled=matching.length===1?(dep?matching[0].schDep:matching[0].schArr):null
-    const diff=scheduled?Math.round((event.at-scheduled)/60000):null
+    const diff=scheduled?Math.round((event.at-scheduled)/60000):event?.event==='running'&&Number.isFinite(event.delay)?event.delay:null
+    const actualAt=event?.event==='running'?null:event?.at
     candidates.push({n,key,premium:cls==='premium',delay:diff??(report?.old?report.latest?.delay:null),
       tried:attempts.get(key)||e?.at,blocked:e?.status==='loading'||(report&&!report.old&&(report.cancelled||report.diverted))})
     const signed=diff==null?'—':diff>0?'+'+diff:diff===0?'RT':String(diff)
@@ -2200,7 +2251,7 @@ function renderSupervisor(){
     }
     const [color,label]=classes[cls]
     if(grid){
-      const compact=compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups})
+      const compact=compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups,actualAt})
       buckets[direction].push({compact,groups,diff,reported:!!event,start:day0*DAY+l[3]})
       continue
     }
@@ -2208,9 +2259,9 @@ function renderSupervisor(){
     const body=`<tr><td><button data-sel="${esc(key)}" style="background:${color}" title="${esc(label)}">${esc(n)}</button>
       <small>${esc(data.trains[n]?.name||label)}</small></td>
       <td>${esc(l[1])} → ${esc(l[2])}<small>${hms(l[3]).slice(0,5)}–${hms(l[4]).slice(0,5)} · ${groupText(groups)}</small><small>${lineLabel(info)}</small></td>
-      <td>${event?esc(event.code)+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr'):esc(reason)}
-      ${report?'<small>Updated '+format(report.stamp)+'</small>':''}</td>
-      <td>${format(scheduled)}</td><td>${format(event?.at)}</td><td>${signed}</td>
+      <td>${event?(event.event==='running'?'Near '+esc(event.code):esc(event.code)+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr')):esc(reason)}
+      ${report?'<small>Updated '+format(report.stamp)+(report.source==='station feed'?' · station feed':'')+'</small>':''}</td>
+      <td>${format(scheduled)}</td><td>${format(actualAt)}</td><td>${signed}</td>
       <td>${last?.avg!=null?Math.round(last.avg)+'<small>'+esc(last.a)+'–'+esc(last.b)+' · '+format(last.at)+'</small>':'—'}</td>
       <td class="formation">${formation==='—'?'—':'<details><summary>View</summary>'+esc(formation)+'</details>'}</td>
       <td>${live&&!feed?'<button data-query="'+esc(key)+'" '+(e?.status==='loading'?'disabled':'')+'>Check</button>':'—'}</td></tr>`
