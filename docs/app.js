@@ -1086,7 +1086,7 @@ function renderYesterday() {
 }
 const pct = (right, valid) => valid ? (100 * right / valid).toFixed(1) + '%' : '—'
 const EXIT_BASIS = { measured: 'measured', estimated: 'estimated', 'no-report': 'no report', 'long-gap': `gap over ${MAX_GAP / 60} h`,
-  unresolved: 'exit not on ST/GER/GDA', incomplete: 'run incomplete' }
+  unresolved: 'exit not resolved', incomplete: 'run incomplete' }
 function renderPunctuality(filters) {
   const p = punctuality(punctualityList || [], filters), x = p.exit, s = p.start
   const noDist = exitDistances?.failed ? ' · exit distances not loaded, no estimates' : ''
@@ -1100,9 +1100,11 @@ function renderPunctuality(filters) {
     'Kept out of the headline: checked against trains that did halt there (validate_exit_estimates.mjs), the median error was 6 min at ST and 4 min at GDA; GER could not be checked. Click for the trains.'
   $('exit-rt').title = 'Each train once, where it leaves the division (ST, GER or GDA) or at its terminal inside. ' +
     'Measured: delay reported at the exit halt or terminal. Estimated exits (no halt at the exit) are on the next line and not in this figure. ' +
-    `Not counted: no report ${x.reasons['no-report']}, gap over 3 h ${x.reasons['long-gap']}, exit not on ST/GER/GDA ${x.reasons.unresolved}, run incomplete ${x.reasons.incomplete}. Click for the trains.`
-  $('exit-unresolved').textContent = x.unresolved.length ? 'Exit not on ST/GER/GDA: ' + x.unresolved.map(([via, n]) => `${via} ${n}`).join(' · ') : ''
-  $('exit-unresolved').title = 'Last halt inside → first halt outside. These routes need an exit added to network-config.js.'
+    `Not counted: no report ${x.reasons['no-report']}, gap over 3 h ${x.reasons['long-gap']}, exit not resolved ${x.reasons.unresolved}, run incomplete ${x.reasons.incomplete}. Click for the trains.`
+  $('exit-unresolved').textContent = x.unresolved.length ? 'Exit not resolved: ' + x.unresolved.map(([via, n]) => `${via} ${n}`).join(' · ') : ''
+  $('exit-unresolved').title = 'Last halt inside → first halt outside, with no halt at ST, GER or GDA. Left out because no exit could be resolved: ' +
+    'the first halt outside is not reached from ST, GER or GDA without re-entering the division (for example a branch line not yet in network-config.js), ' +
+    'the last halt inside has no track distance, or the route would need more than 160 km/h on the schedule.'
   $('start-rt').textContent = `Right-time start ${pct(s.right, s.valid)} (${s.right}/${s.valid})${s.noReport ? ` · no report ${s.noReport}` : ''}`
   $('start-rt').title = 'Trains whose origin is inside the division: right time if they departed the origin 0 minutes late or less. Click for the trains.'
   for (const id of ['exit-rt', 'exit-est', 'start-rt']) $(id).setAttribute('aria-pressed', String(yesterdayPick?.list === $(id).dataset.ylist && (yesterdayPick?.kind || '') === pickKind($(id))))
