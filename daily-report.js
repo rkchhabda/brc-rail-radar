@@ -22,6 +22,9 @@ import {
   categoryGroup, BANDS
 } from './yesterday.js?v=y3'
 import { boardLoss, boardTable, context, LOSS_THRESHOLD } from './board-loss.js?v=b1'
+import { MONITORING_GROUPS } from './network-config.js?v=lines1'
+
+const BOARD_NAME = Object.fromEntries([...MONITORING_GROUPS.map(g => [g.id, g.name]), ['division', 'Division']])
 
 export const BAND_LABEL = { right: 'TR', 'late-10': '1–10', 'late-30': '11–30', 'late-31': '>30', 'no-report': 'NR' }
 export const BAND_KEY = { TR: 'right', '1–10': 'late-10', '11–30': 'late-30', '>30': 'late-31', NR: 'no-report' }
@@ -45,11 +48,12 @@ const fNet = v => Number.isFinite(v) ? (v > 0.05 ? '+' : v < -0.05 ? '−' : '')
 export function topLostTrains(lossList, limit = 10) {
   const byTrain = new Map()
   for (const r of lossList || []) {
-    let t = byTrain.get(r.n)
+    const key = `${r.n}|${r.start}` // one train number can have two runs on one report date
+    let t = byTrain.get(key)
     if (!t) {
       t = { n: r.n, start: r.start, name: r.name, cat: r.cat, group: r.group,
         direction: r.direction, rows: [] }
-      byTrain.set(r.n, t)
+      byTrain.set(key, t)
     }
     t.rows.push(r)
   }
@@ -66,7 +70,7 @@ export function topLostTrains(lossList, limit = 10) {
     out.push({ ...t, divisionNet: div.net,
       lostBoard: best ? best.board : 'division', lostBoardNet: best ? best.net : div.net })
   }
-  out.sort((a, b) => b.divisionNet - a.divisionNet || a.n.localeCompare(b.n))
+  out.sort((a, b) => b.divisionNet - a.divisionNet || a.n.localeCompare(b.n) || a.start.localeCompare(b.start))
   return out.slice(0, limit)
 }
 
@@ -146,6 +150,8 @@ export function buildDailyReportCSV(report, entries, punctList, lossList) {
     return (force || /[",\n\r]/.test(s)) ? '"' + s.replace(/"/g, '""') + '"' : s
   }
   const num = v => Number.isFinite(v) ? v.toFixed(1) : '—'
+  // ="09012" makes Excel keep the leading zero; quotes alone do not.
+  const excelText = v => '"=""' + String(v ?? '').replace(/"/g, '') + '"""'
 
   const lines = []
   lines.push('Train,Start,Name,Category,Group,Direction,Board,Lost,Made up,Net,Basis,In top 10 division losers,Exit kind,Exit delay,Start kind,Start delay')
@@ -153,15 +159,15 @@ export function buildDailyReportCSV(report, entries, punctList, lossList) {
     const key = `${r.n}|${r.start}`
     const ex = exitBy.get(key), st = startBy.get(key)
     lines.push([
-      esc(r.n, true), esc(r.start), esc(r.name), esc(r.cat), esc(r.group),
-      esc(r.direction === 'UNASSIGNED' ? '–' : r.direction), esc(r.board),
+      excelText(r.n), esc(r.start), esc(r.name), esc(r.cat), esc(r.group),
+      esc(r.direction === 'UNASSIGNED' ? '–' : r.direction), esc(BOARD_NAME[r.board] || r.board),
       num(r.lost), num(r.made), num(r.net), esc(BASIS_LABEL[r.basis] || r.basis),
       top10.has(key) ? 'Yes' : 'No',
       esc(ex ? ex.kind : ''), num(ex ? ex.delay : null),
       esc(st ? st.kind : ''), num(st ? st.delay : null)
     ].join(','))
   }
-  // UTF-8 BOM so Excel opens it as UTF-8; train numbers are quoted text so leading zeros survive.
+  // UTF-8 BOM so Excel opens it as UTF-8; train numbers are written as ="..." so leading zeros survive.
   return '\uFEFF' + lines.join('\n') + '\n'
 }
 

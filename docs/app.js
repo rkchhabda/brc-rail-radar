@@ -4,6 +4,7 @@ import { LiveDataManager, boardRT, nextCheck, ScheduleChanges, localReports, mov
 import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, itinerary, lineType, runningInfo, classes, trainClass } from './network-config.js?v=lines1'
 import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yesterdayTrains, punctualityEntries, punctuality, punctualityTrains, MAX_GAP } from './yesterday.js?v=y3'
 import { context as lossContext, boardLoss, boardTable, boardTrains, netIndex } from './board-loss.js?v=b1'
+import { buildDailyReport, buildDailyReportCSV, BAND_LABEL } from './daily-report.js?v=d1'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -1064,6 +1065,7 @@ function setRunMode(mode) {
   $('yesterday-list').hidden = mode !== 'yesterday'
   $('exit-lines').hidden = mode !== 'yesterday'
   $('board-loss').hidden = mode !== 'yesterday'
+  $('report-open').hidden = mode !== 'yesterday'
   if (mode === 'yesterday' && !yesterdayReport) loadYesterday()
   else updateManagementAndDashboard()
 }
@@ -1257,6 +1259,117 @@ function bindYesterday() {
   })
 }
 
+// ---------------------------------------------------------------- daily report (#report=YYYY-MM-DD)
+// A page of its own, so it prints cleanly and can be bookmarked. Built by daily-report.js from the
+// same lists as the Yesterday view, for all passenger-carrying trains (no direction or colour filter).
+let reportFromApp = false
+const reportDate = () => {
+  const d = new URLSearchParams(location.hash.slice(1)).get('report')
+  return d && /^\d{4}-\d\d-\d\d$/.test(d) ? d : ''
+}
+const boardName = id => id === 'division' ? 'Division' : (MONITORING_GROUPS.find(g => g.id === id)?.name || id)
+const n1 = v => Number.isFinite(v) ? v.toFixed(1) : '—'
+const net1 = v => Number.isFinite(v) ? (v > 0.05 ? '+' : v < -0.05 ? '−' : '') + Math.abs(v).toFixed(1) : '—'
+const share = v => Number.isFinite(v) ? Math.round(100 * v) + '%' : '—'
+function hideReport() {
+  if (!document.body.classList.contains('report-mode')) return
+  document.body.classList.remove('report-mode')
+  $('report-view').hidden = true
+  fitted = false; drawStatic()
+}
+async function showReport() {
+  const date = reportDate()
+  if (!date || !STATIC) { hideReport(); return false }
+  document.body.classList.add('report-mode')
+  $('report-view').hidden = false
+  document.title = `BRC daily punctuality report · ${date}`
+  if (yesterdayReport?.meta?.date !== date || !lossList) {
+    $('report-body').textContent = 'Loading daily records…'
+    await loadYesterday(date)
+  }
+  if (reportDate() !== date) return true
+  if (runMode !== 'yesterday') setRunMode('yesterday')
+  renderReport(date)
+  window.scrollTo(0, 0)
+  return true
+}
+function renderReport(date) {
+  const body = $('report-body')
+  if (!yesterdayReport || yesterdayReport.failed || yesterdayReport.meta?.date !== date) {
+    body.innerHTML = `<h1>Daily punctuality report</h1><p>No daily records could be loaded for ${esc(date)}. Records are kept for the last 31 days.</p>`
+    $('report-print').disabled = $('report-csv').disabled = true
+    return
+  }
+  $('report-print').disabled = $('report-csv').disabled = false
+  const d = buildDailyReport(yesterdayReport, yesterdayList, punctualityList, lossList)
+  const x = d.exit, s = d.start
+  const day = fmtDate(Date.parse(d.date + 'T12:00:00+05:30'))
+  const bandCols = ['TR', '1–10', '11–30', '>30', 'NR']
+  const bandRow = (name, r, cls = '') => `<tr class="${cls}"><th scope="row">${esc(name)}</th><td>${r.total}</td>${bandCols.map(k => `<td>${r[k]}</td>`).join('')}<td>${pct(r.TR, r.valid)}</td></tr>`
+  const lossRow = (name, r, cls = '') => `<tr class="${cls}"><th scope="row">${esc(name)}</th><td>${r.trains}</td><td>${n1(r.lost)}</td><td>${n1(r.made)}</td><td>${net1(r.net)}</td><td>${r.losing}</td><td>${share(r.estimatedShare)}</td><td>${net1(r.boundary)}</td><td>${r.notAttributedTrains ? `${net1(r.notAttributed)} (${r.notAttributedTrains})` : '—'}</td></tr>`
+  const exitLine = x.withEstimates
+    ? `measured ${x.measured.right}/${x.measured.valid} · estimated ${x.estimated.right}/${x.estimated.valid}`
+    : `measured exits only · estimated exits ${pct(x.estimated.right, x.estimated.valid)} (${x.estimated.right}/${x.estimated.valid}), not included`
+  body.innerHTML = `
+  <header class="rv-head">
+    <h1>Vadodara Division · Daily punctuality report</h1>
+    <p class="rv-date">${esc(day)}${d.provisional ? ' <span class="rv-prov">Provisional</span>' : ''}</p>
+    <p class="rv-meta">Passenger-carrying trains, 00:00–24:00 IST, ${d.runs} runs. Actual times: ${esc(d.attribution)} (${esc(d.licence)}).
+      Daily files used: ${esc(d.files.join(', ') || '—')}. Data built: ${esc(d.builtAt || '—')}.${d.provisional ? ' Trains still running are added as later files arrive.' : ''}</p>
+  </header>
+  <section class="rv-sec">
+    <h2>Division summary</h2>
+    <div class="rv-kpis">
+      <div><span class="rv-big">${pct(x.right, x.valid)}</span><span>Exit right time (${x.right}/${x.valid})</span><small>${esc(exitLine)} · not counted ${x.notCounted}</small></div>
+      <div><span class="rv-big">${pct(s.right, s.valid)}</span><span>Right-time start (${s.right}/${s.valid})</span><small>Trains starting in the division${s.noReport ? ` · no report ${s.noReport}` : ''}</small></div>
+    </div>
+    <h3>Section-wise running position</h3>
+    <table class="rv-table"><thead><tr><th>Board</th><th>Total</th>${bandCols.map(k => `<th>${k}</th>`).join('')}<th>RT%</th></tr></thead>
+      <tbody>${d.boardBands.map(b => bandRow(b.name, b)).join('')}${bandRow('Division', d.divisionRow, 'rv-total')}</tbody></table>
+    <p class="rv-note">Each train is banded at its last halt on a board; the Division row counts each train once, at its last halt in the division. RT% leaves out NR.</p>
+  </section>
+  <section class="rv-sec">
+    <h2>Time lost by board</h2>
+    <table class="rv-table"><thead><tr><th>Board</th><th>Trains</th><th>Lost (min)</th><th>Made up (min)</th><th>Net</th><th>Losing 5+ min</th><th>Est. split</th><th>Boundary (est.)</th><th>Not attributed</th></tr></thead>
+      <tbody>${d.lossBoards.map(b => lossRow(b.name, b)).join('')}${lossRow('Division', d.divisionLoss, 'rv-total')}</tbody></table>
+    <p class="rv-note">Net = time lost minus time made up on the board. Boundary estimates are not in Lost, Made up or Net.</p>
+  </section>
+  <section class="rv-sec">
+    <h2>10 trains that lost most time in the division</h2>
+    ${d.top.length ? `<table class="rv-table"><thead><tr><th>#</th><th>Train</th><th>Name</th><th>Dir</th><th>Lost in division (min)</th><th>Board where most was lost</th></tr></thead><tbody>
+      ${d.top.map((t, i) => `<tr><td>${i + 1}</td><th scope="row" class="rv-${esc(t.group)}">${esc(t.n)}</th><td class="rv-name">${esc(t.name)}</td><td>${t.direction === 'UNASSIGNED' ? '–' : t.direction === 'DOWN' ? 'DN' : 'UP'}</td><td>${net1(t.divisionNet)}</td><td>${esc(boardName(t.lostBoard))} (${net1(t.lostBoardNet)})</td></tr>`).join('')}
+    </tbody></table>` : '<p>No train lost time in the division on this date.</p>'}
+  </section>
+  <section class="rv-sec">
+    <h2>Results by train group</h2>
+    <table class="rv-table"><thead><tr><th>Group</th><th>Exit RT</th><th>Right-time start</th></tr></thead><tbody>
+      ${d.groupResults.filter(g => g.exit.valid + g.exit.notCounted + g.start.valid + g.start.noReport > 0).map(g => `<tr><th scope="row" class="rv-${esc(g.group)}">${esc(g.label)}</th><td>${pct(g.exit.right, g.exit.valid)} (${g.exit.right}/${g.exit.valid})</td><td>${pct(g.start.right, g.start.valid)} (${g.start.right}/${g.start.valid})</td></tr>`).join('')}
+    </tbody></table>
+  </section>
+  <section class="rv-sec rv-foot">
+    <h2>Notes</h2>
+    <ol>${d.footnotes.map(f => `<li>${esc(f)}</li>`).join('')}</ol>
+    <p>Unofficial monitoring aid built from public, NTES-derived records. Not for train control.</p>
+  </section>`
+}
+function downloadReportCSV() {
+  const date = reportDate()
+  if (!date || yesterdayReport?.meta?.date !== date) return
+  const csv = buildDailyReportCSV(yesterdayReport, yesterdayList, punctualityList, lossList)
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url; a.download = `BRC-daily-report-${date}.csv`
+  document.body.append(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+function bindReport() {
+  if (!STATIC) return
+  $('report-open').onclick = () => { if (!$('run-date').value) return; reportFromApp = true; location.hash = 'report=' + $('run-date').value }
+  $('report-back').onclick = () => { if (reportFromApp) { reportFromApp = false; history.back() } else location.hash = '' }
+  $('report-print').onclick = () => window.print()
+  $('report-csv').onclick = downloadReportCSV
+}
+
 async function init() {
   const res = await fetch(STATIC ? 'snapshot.json' : '/api/snapshot', { cache: 'no-store' })
   if (!res.ok) throw Error('snapshot')
@@ -1271,9 +1384,10 @@ async function init() {
   for(const [key,[,name]] of Object.entries(classes)) if(categories.has(key)) $('category').add(new Option(name,key))
   if (localStorage.getItem('brc-sidebar-collapsed') === '1') toggleSidebar(true)
   if (localStorage.getItem('brc-dashboard-collapsed') === '1') toggleDashboard(true)
-  bindControls(); bindYesterday(); legend(); drawStatic(); health()
-  window.addEventListener('hashchange',followRecord)
-  if (!followRecord() && VIEW.get('view')==='boards'){
+  bindControls(); bindYesterday(); bindReport(); legend(); drawStatic(); health()
+  window.addEventListener('hashchange', () => { if (STATIC && reportDate()) showReport(); else { hideReport(); followRecord() } })
+  if (STATIC && reportDate()) showReport()
+  else if (!followRecord() && VIEW.get('view')==='boards'){
     $('su-cycle').checked=true
     openSupervisor('four')
   }

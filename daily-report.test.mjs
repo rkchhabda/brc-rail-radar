@@ -174,7 +174,7 @@ test('CSV: UTF-8 BOM, header, quoted train numbers, rows correspond to lossList'
   assert.ok(lines[0].includes('Exit kind'), 'exit columns present')
   assert.ok(lines[0].includes('In top 10 division losers'))
   // leading-zero train number quoted as text
-  assert.ok(lines[1].startsWith('"00123",'), 'train number quoted: ' + lines[1])
+  assert.ok(lines[1].startsWith('"=""00123""",'), 'train number as Excel text: ' + lines[1])
   assert.ok(lines.length >= 2, 'header plus at least one data row')
 })
 
@@ -248,4 +248,11 @@ test('acceptance: 2026-12-17 report matches the Yesterday view (provisional date
   assert.equal(d.divisionLoss.net, directBoardTable(lossList).division.net)
   assert.ok(d.top.length <= 10)
   assert.ok(Array.isArray(d.footnotes) && d.footnotes.length === 5)
+})
+
+test('top losers keep two runs of one train number apart', () => {
+  const row = (start, board, net) => ({ n: '12009', start, name: 'X', cat: 'SUF', group: 'express', direction: 'DOWN', board, net })
+  const top = topLostTrains([row('2026-12-16', 'division', 4), row('2026-12-16', 'group-1', 4),
+    row('2026-12-17', 'division', 20), row('2026-12-17', 'group-2', 20)])
+  assert.deepEqual(top.map(t => [t.start, t.divisionNet, t.lostBoard]), [['2026-12-17', 20, 'group-2'], ['2026-12-16', 4, 'group-1']])
 })
