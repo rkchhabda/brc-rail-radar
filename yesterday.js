@@ -36,7 +36,7 @@ const onDate = s => Number.isFinite(eventTime(s)) && eventTime(s) >= 0 && eventT
 
 // Direction from the route between the first and last halts. A train with a single
 // halt in the division takes the train-number rule the app uses on single lines.
-function direction(number, stops) {
+export function direction(number, stops) {
   const a = stops[0], b = stops.at(-1)
   return a && b && a[0] !== b[0] ? routeInfo([number, a[0], b[0]]).direction : singleDirection(number)
 }

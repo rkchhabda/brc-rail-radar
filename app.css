@@ -434,6 +434,19 @@ footer label,footer #health{font-size:.77rem}
 #exit-lines .y-pick[aria-pressed=true]{color:#a2f6e3}
 #exit-lines .y-sub{font-size:.64rem;color:#ffd166;padding:0 .1rem .1rem .6rem}
 #exit-lines .y-sub:empty{display:none}
+#board-loss[hidden]{display:none}
+#board-loss{margin-top:.4rem}
+#board-loss .y-title{font-size:.72rem;font-weight:650;color:#d8e6ee;margin:.1rem 0 .2rem}
+#board-loss .y-loss{width:100%;border-collapse:collapse;font-size:.68rem;font-variant-numeric:tabular-nums}
+#board-loss .y-loss th{text-align:right;color:#b5cada;font-weight:600;padding:.12rem .2rem;border-bottom:1px solid #2a4256}
+#board-loss .y-loss th:first-child,#board-loss .y-loss td:first-child{text-align:left;white-space:nowrap}
+#board-loss .y-loss td{text-align:right;padding:.12rem .2rem;border-bottom:1px solid #1d3448}
+#board-loss .y-loss tr.division-total td{font-weight:650;border-top:1px solid #38a392}
+#board-loss .y-loss button{all:unset;cursor:pointer;color:#cfe0ea;font-weight:650}
+#board-loss .y-loss button:hover,#board-loss .y-loss button:focus-visible{color:#a2f6e3;text-decoration:underline}
+#board-loss .lost{color:#ff8a8a}#board-loss .made{color:#7fe0a6}
+#board-loss .y-sub{font-size:.64rem;color:#adb5bd;padding:.15rem .1rem}
+#board-loss .y-sub:empty{display:none}
 #yesterday-list .y-est{color:#ffd166}
 #yesterday-list .y-nc{color:#adb5bd}
 #yesterday-list .y-head{font-size:.68rem;color:#a7bfd2;margin:.2rem 0}

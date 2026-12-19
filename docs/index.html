@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BRC Rail Radar · Public Train Movement Dashboard</title>
-<link rel="stylesheet" href="./app.css?v=2026-12-19T100026_0530">
+<link rel="stylesheet" href="./app.css?v=2026-12-19T103000_0530">
 </head>
 <body>
 <div id="banner" role="status"><span>PUBLIC TIMETABLE</span><b>REPORTS ON REQUEST</b><small>Unofficial information · Not for train control</small></div>
@@ -103,6 +103,14 @@
           <div class="y-sub" id="exit-unresolved"></div>
           <button type="button" class="y-pick" id="start-rt" data-ylist="start">Right-time start –</button>
         </div>
+        <div id="board-loss" hidden>
+          <p class="y-title">Time lost by board</p>
+          <table id="loss-table" class="y-loss">
+            <thead><tr><th title="Control board">Board</th><th title="Minutes lost: sum of each train's net loss on the board">Lost</th><th title="Minutes made up: sum of each train's net gain on the board">Made up</th><th title="Lost minus made up">Net</th><th title="Trains losing 5 minutes or more on the board">5+</th><th title="Share of minutes from pieces split between boards by track km">Est. split</th><th title="Inside part of entries or exits through ST, GER or GDA without a halt there: estimated, not in Lost, Made up or Net">Boundary</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <div class="y-sub" id="loss-note"></div>
+        </div>
         <div id="yesterday-list" aria-live="polite" hidden></div>
       </section>
       <section id="selected-timing" aria-label="Selected train timing comparison">
@@ -139,6 +147,6 @@
 <dialog id="hub"><div class="hub-top"><strong>Arrivals &amp; departures</strong><button id="hub-close" aria-label="Close station board">✕</button></div>
 <div id="hub-tabs"></div><div class="hub-tools"><select id="hub-hours" aria-label="Hours ahead"><option value="1">Next hour</option><option value="3" selected>Next 3 hours</option><option value="6">Next 6 hours</option></select><select id="hub-type" aria-label="Events"><option value="">All events</option><option value="arr">Arrivals</option><option value="dep">Departures</option><option value="pass">Passes</option></select><button id="hub-live">Check live station</button></div>
 <p id="hub-state" role="status"></p><div id="hub-scroll"><table><thead><tr><th>Train</th><th>Event</th><th>TT</th><th>Actual</th><th>Expected</th><th>Δ min</th><th>PF</th><th>Report</th></tr></thead><tbody id="hub-rows"></tbody></table></div><small>IST · Includes previous hour · All sections · Loko / public timetable · Unofficial · Not for train control</small></dialog>
-<script type="module" src="./app.js?v=2026-12-19T100026_0530"></script>
+<script type="module" src="./app.js?v=2026-12-19T103000_0530"></script>
 </body>
 </html>
