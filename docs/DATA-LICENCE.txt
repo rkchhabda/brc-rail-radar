@@ -1,3 +1,4 @@
 Timetable and railway geometry sources: TrainRadar public archive, CC BY 4.0 / ODbL where applicable.
 Geometry: (c) OpenStreetMap contributors. Land: Natural Earth public domain.
+Daily running records (docs/actuals): pjay-in/indian-railways-delays, NTES-derived, CC BY 4.0.
 This snapshot contains no Working Time Table or private railway data.

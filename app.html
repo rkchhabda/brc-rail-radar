@@ -86,12 +86,18 @@
       <button id="right-panel-toggle" aria-expanded="true" type="button" aria-label="Collapse right panel">▸</button>
       <section id="running-panel" aria-label="Section-wise train running position">
         <h2>Section-wise train running position</h2>
+        <div id="run-mode" role="group" aria-label="Time frame" hidden>
+          <button type="button" data-mode="now" aria-pressed="true">Now</button>
+          <button type="button" data-mode="yesterday" aria-pressed="false">Yesterday</button>
+          <select id="run-date" aria-label="Report date" hidden></select>
+        </div>
         <table id="status-table">
           <thead><tr><th title="Monitoring section">Section</th><th title="Total active trains">Total</th><th title="Right time or early">TR</th><th title="Late above 0 and up to 10 minutes">≤10</th><th title="Late above 10 and up to 30 minutes">11–30</th><th title="Late above 30 minutes">&gt;30</th><th title="No fresh running report">NR</th></tr></thead>
           <tbody></tbody>
         </table>
         <div class="coverage-line"><span id="coverage">Coverage –</span><span id="right-percent">RT% –</span></div>
         <div class="coverage-meta"><span id="last-report">Last update –</span><span id="unassigned">Unassigned –</span></div>
+        <div id="yesterday-list" aria-live="polite" hidden></div>
       </section>
       <section id="selected-timing" aria-label="Selected train timing comparison">
         <h2>Train timing comparison</h2>

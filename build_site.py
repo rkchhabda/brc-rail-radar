@@ -12,7 +12,8 @@ from import_wtt import BBOX, TR_CATEGORY, UPSTREAM_SHA, Geometry, basemap, corri
 ROOT = Path(__file__).resolve().parent
 OUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "docs"
 UPSTREAM = Path(os.environ.get("BRC_TRAINRADAR", ROOT.parent / "public-trainradar"))
-FILES = ("app.css", "app.js", "sim.js", "live.js", "live-manager.js", "network-config.js")
+FILES = ("app.css", "app.js", "sim.js", "live.js", "live-manager.js", "network-config.js", "yesterday.js")
+KEEP = ("actuals",)  # published daily by build_yesterday.py; kept across site rebuilds
 
 def build_public_snapshot():
     rev, network, rails = load_upstream(UPSTREAM)
@@ -74,9 +75,11 @@ def build_public_snapshot():
 
 def main():
     snap = build_public_snapshot()
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    OUT.mkdir(parents=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    for item in OUT.iterdir():
+        if item.name in KEEP:
+            continue
+        shutil.rmtree(item) if item.is_dir() else item.unlink()
     html = (ROOT / "app.html").read_text(encoding="utf-8")
     html = html.replace('<html lang="en">', '<html lang="en" data-site="static">', 1)
     html = html.replace("BRC Rail Radar · Vadodara Division", "BRC Rail Radar · Public Train Movement Dashboard", 1)
@@ -90,6 +93,7 @@ def main():
     (OUT / "DATA-LICENCE.txt").write_text(
         "Timetable and railway geometry sources: TrainRadar public archive, CC BY 4.0 / ODbL where applicable.\n"
         "Geometry: (c) OpenStreetMap contributors. Land: Natural Earth public domain.\n"
+        "Daily running records (docs/actuals): pjay-in/indian-railways-delays, NTES-derived, CC BY 4.0.\n"
         "This snapshot contains no Working Time Table or private railway data.\n", encoding="utf-8")
     (OUT / ".nojekyll").write_text("", encoding="utf-8")
     print(f"Public snapshot: {snap['meta']['counts']['trains']} trains · "

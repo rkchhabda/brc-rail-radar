@@ -37,7 +37,8 @@ DATA = Path(os.environ.get("BRC_DATA_DIR", Path(os.environ.get("LOCALAPPDATA", P
 FEEDS = DATA / "feeds"
 STATIC = {"/": ("app.html", "text/html"), "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript"),
           "/sim.js": ("sim.js", "text/javascript"), "/live.js": ("live.js", "text/javascript"),
-          "/live-manager.js": ("live-manager.js", "text/javascript"), "/network-config.js": ("network-config.js", "text/javascript")}
+          "/live-manager.js": ("live-manager.js", "text/javascript"), "/network-config.js": ("network-config.js", "text/javascript"),
+          "/yesterday.js": ("yesterday.js", "text/javascript")}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://lokox.devh.in; "
        "img-src data:; frame-ancestors 'none'; base-uri 'none'")
 SCR_KEY = os.environ.get("BRC_SCR_REGKEY", r"Control Panel\Desktop")  # override only for tests

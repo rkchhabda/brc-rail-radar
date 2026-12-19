@@ -12,6 +12,13 @@ A map of scheduled train movements for Vadodara Division, packaged as one Window
 - **Public data only:** it uses TrainRadar's public timetable (pjay-in archive, CC BY 4.0) and OpenStreetMap track (ODbL) for the Vadodara Division area. It contains **no WTT data**: `build_site.py` never reads the WTT PDFs or the local database.
   - **Live reports:** **Check live report** works on the site too. One request per click goes from the visitor's browser to Loko.
 - **Rebuilding:** run `python build_site.py`, then commit `docs/`. The data licence is in `docs/DATA-LICENCE.txt`.
+- **Yesterday's running position:** the **Yesterday** button above the section-wise table shows actual running for a past date, board by board, from the public daily records of [pjay-in/indian-railways-delays](https://huggingface.co/datasets/pjay-in/indian-railways-delays) (NTES-derived, CC BY 4.0).
+  - A train's band on a board is its delay at its last halt on that board. The **DIVISION** row counts each train once, at its last halt in the division. Right time (TR) means 0 minutes late or less. NR means no reported time at that halt.
+  - Selecting a count lists those trains with the delay at their first and last halt on the board and the change between them (plus is time lost).
+  - Direction comes from the route between the first and last halts; a train with one halt in the division takes the train-number rule used on single lines. The direction and category filters apply.
+  - Only passenger-carrying trains are included, and only halts: stations a train passes without stopping have no time in this data.
+  - A date stays **provisional** until the daily file two days later has been read, because trains still running are added as later files arrive.
+  - `.github/workflows/daily-running-records.yml` runs `build_yesterday.py` twice a day and commits `docs/actuals/`, keeping 31 days. To run it by hand: `pip install pyarrow`, then `python build_yesterday.py`.
 
 ---
 
