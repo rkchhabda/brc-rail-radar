@@ -97,7 +97,7 @@ test('rule 6: entry and exit through GER or ST without a halt are estimated and 
   close(p.filter(x => x.to === 'ST').reduce((s, x) => s + x.minutes, 0), 4)
   close(p.find(x => x.to === 'ND').minutes, 6)
   const rows = boardLoss({ runs: [r] }, ctx), ger = rows.find(e => e.board === 'group-3')
-  close(ger.net, 8 / 9); close(ger.boundary, 6)             // ND → BRC: 8 of 9 km on the GER board; boundary not in net
+  close(ger.net, 9 / 10); close(ger.boundary, 6)            // ND → BRC: 9 of 10 km on the GER board; boundary not in net
   close(rows.find(e => e.board === 'division').net, 1)     // ND 8 → BRC 9
 })
 

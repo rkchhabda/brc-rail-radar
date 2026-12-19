@@ -20,6 +20,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
+import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 ROOT = Path(__file__).resolve().parent
@@ -88,8 +90,19 @@ def delay(value, reported):
 def read_runs(paths, division):
     """Runs that halt at a division station, keyed by (train number, start date)."""
     runs = {}
+    # Only trains that touch a division station in any of the files are converted to Python rows:
+    # the full daily files hold every train in India and do not fit in memory as Python objects.
+    codes = pa.array(sorted(division), pa.string())
+    touching = None
+    for path in paths:
+        t = pq.read_table(path, columns=["train_number", "station_code"])
+        hit = pc.unique(pc.cast(t.filter(pc.is_in(pc.cast(t["station_code"], pa.string()), value_set=codes))["train_number"], pa.string()))
+        hit = hit.combine_chunks() if isinstance(hit, pa.ChunkedArray) else hit
+        touching = hit if touching is None else pc.unique(pa.concat_arrays([touching, hit]))
     for path in paths:
         table = pq.read_table(path, columns=COLUMNS)
+        if touching is not None:
+            table = table.filter(pc.is_in(pc.cast(table["train_number"], pa.string()), value_set=touching))
         for row in table.to_pylist():
             if str(row["category"]) in SKIP_CATEGORIES:
                 continue

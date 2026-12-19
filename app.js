@@ -1110,9 +1110,11 @@ function renderPunctuality(filters) {
   $('exit-est').hidden = x.withEstimates
   $('exit-est').textContent = `Estimated exits ${pct(ex.right, ex.valid)} (${ex.right}/${ex.valid}) · not in Exit RT`
   $('exit-est').title = 'Trains with no halt at the exit, estimated between the last halt inside and the first halt outside. ' +
-    'Kept out of the headline: checked against trains that did halt there (validate_exit_estimates.mjs), the median error was 6 min at ST and 4 min at GDA; GER could not be checked. Click for the trains.'
+    'Kept out of the headline because ESTIMATES_IN_HEADLINE is off in yesterday.js (see validate_exit_estimates.mjs). Click for the trains.'
   $('exit-rt').title = 'Each train once, where it leaves the division (ST, GER or GDA) or at its terminal inside. ' +
-    'Measured: delay reported at the exit halt or terminal. Estimated exits (no halt at the exit) are on the next line and not in this figure. ' +
+    'Measured: delay reported at the exit halt or terminal. ' + (x.withEstimates
+      ? 'Estimated: no halt at the exit, interpolated between the last halt inside and the first halt outside by track-distance share, only across a scheduled gap of 3 h or less. Checked against trains that did halt there (18 Nov–18 Dec): median error 5 min at ST, 2 min at GER, 3 min at GDA. '
+      : 'Estimated exits (no halt at the exit) are on the next line and not in this figure. ') +
     `Not counted: no report ${x.reasons['no-report']}, gap over 3 h ${x.reasons['long-gap']}, exit not resolved ${x.reasons.unresolved}, run incomplete ${x.reasons.incomplete}. Click for the trains.`
   $('exit-unresolved').textContent = x.unresolved.length ? 'Exit not resolved: ' + x.unresolved.map(([via, n]) => `${via} ${n}`).join(' · ') : ''
   $('exit-unresolved').title = 'Last halt inside → first halt outside, with no halt at ST, GER or GDA. Left out because no exit could be resolved: ' +

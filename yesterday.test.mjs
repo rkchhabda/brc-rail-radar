@@ -171,8 +171,10 @@ test('exit RT: combined figure, measured and estimated apart, not counted and un
     run('69101', 'MEMU', [at('BRC', 1, null, 300, null, 0), at('ANND', 1, 350, null, null)])              // start RT, exit no report
   ])
   const e = punctualityEntries(r, DIST), p = punctuality(e)
-  // Estimates are kept out of the headline (ESTIMATES_IN_HEADLINE false after validation)
-  assert.deepEqual([p.exit.right, p.exit.valid, p.exit.withEstimates], [1, 2, false])
+  // Headline with estimates (ESTIMATES_IN_HEADLINE true after validation) and without them
+  assert.deepEqual([p.exit.right, p.exit.valid, p.exit.withEstimates], [2, 4, true])
+  const apart = punctuality(e, { withEstimates: false }).exit
+  assert.deepEqual([apart.right, apart.valid, apart.withEstimates], [1, 2, false])
   assert.deepEqual(p.exit.measured, { right: 1, valid: 2 })
   assert.deepEqual(p.exit.estimated, { right: 1, valid: 2 })
   assert.equal(p.exit.notCounted, 4)
@@ -180,7 +182,8 @@ test('exit RT: combined figure, measured and estimated apart, not counted and un
   assert.deepEqual(p.exit.unresolved, [['MTSI→ABRV', 2]])
   assert.deepEqual(p.start, { right: 1, valid: 1, noReport: 0 })
   assert.deepEqual(punctuality(e, { group: 'local' }).exit.valid, 0)
-  assert.equal(punctuality(e, { group: 'express' }).exit.valid, 2)
+  assert.equal(punctuality(e, { group: 'express' }).exit.valid, 4)
+  assert.equal(punctuality(e, { group: 'express', withEstimates: false }).exit.valid, 2)
   assert.deepEqual(punctualityTrains(e, 'exit', { kind: 'estimated' }).map(x => x.n), ['12903', '12901'])
   assert.equal(punctualityTrains(e, 'exit', { kind: '-estimated' }).some(x => x.kind === 'estimated'), false)
   const up = punctuality(e, { direction: 'UP' }).exit // only 19003 runs BRC → ST

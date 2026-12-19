@@ -17,8 +17,11 @@ board-distances.json (time lost by board, board-loss.js):
   km["A-B"]           km between neighbouring stations on a board path in network-config.js
                       (codes sorted), from the direct mapped route or a shortest path no longer
                       than 1.45 x the straight distance + 4 km
-  meta.unmeasured     neighbouring pairs that could not be measured
+  meta.chainage       [a, b, line] for pairs TrainRadar cannot measure, taken instead from
+                      data/station_km.csv (code, line, km): km difference on a line holding both
+  meta.unmeasured     neighbouring pairs that could not be measured either way
 """
+import csv
 import heapq
 import json
 import math
@@ -32,6 +35,7 @@ from import_wtt import REF_DEFAULT, UPSTREAM_SHA, decode, load_upstream
 ROOT = Path(__file__).resolve().parent
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "exit-distances.json"
 BOARD_OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "board-distances.json"
+CHAINAGE = ROOT / "data" / "station_km.csv"  # optional; add only from a confirmed, publishable source
 UPSTREAM = Path(os.environ.get("BRC_TRAINRADAR", REF_DEFAULT))
 EXITS = ("ST", "GER", "GDA")
 RADIUS = 400.0  # km: beyond any 3-hour scheduled gap
@@ -57,6 +61,41 @@ def board_paths():
     if len(paths) < 10:
         raise SystemExit("Board paths not found in network-config.js")
     return paths
+
+
+def read_chainage(path):
+    """{code: {line: km}} from a CSV with columns code, line, km; None when the file is absent."""
+    if not path.is_file():
+        return None
+    rows = {}
+    with path.open(newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        names = {n.strip().lower(): n for n in reader.fieldnames or []}
+        if not {"code", "line", "km"} <= set(names):
+            raise SystemExit(f"{path.name}: columns code, line, km are required")
+        for n, row in enumerate(reader, start=2):
+            code, line = row[names["code"]].strip().upper(), row[names["line"]].strip()
+            try:
+                km_value = float(row[names["km"]])
+            except (TypeError, ValueError):
+                raise SystemExit(f"{path.name} line {n}: km is not a number")
+            if not code or not line or not math.isfinite(km_value):
+                raise SystemExit(f"{path.name} line {n}: code, line and km must be filled in")
+            if line in rows.setdefault(code, {}):
+                raise SystemExit(f"{path.name} line {n}: {code} appears twice on line {line}")
+            rows[code][line] = km_value
+    return rows
+
+
+def chainage_km(rows, a, b):
+    """(km, line) for two stations on a common line, or (None, reason)."""
+    common = sorted(set(rows.get(a, {})) & set(rows.get(b, {})))
+    if not common:
+        return None, "no common line"
+    values = {line: round(abs(rows[a][line] - rows[b][line]), 2) for line in common}
+    if len(set(values.values())) > 1:
+        return None, "lines disagree: " + ", ".join(f"{line} {v}" for line, v in values.items())
+    return values[common[0]], common[0]
 
 
 def neighbour_km(g, stations, a, b):
@@ -141,24 +180,35 @@ def main():
     OUT.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"{OUT.name}: {len(inside)} division stations, {len(outside)} outside stations, "
           f"TrainRadar {rev[:10]}; board stations without track: {', '.join(missing) or 'none'}")
-    pairs, unmeasured = {}, []
+    pairs, unmeasured, chainage, conflicts = {}, [], [], []
+    rows = read_chainage(CHAINAGE)
     for path in board_paths():
         for a, b in zip(path, path[1:]):
             key = "-".join(sorted([a, b]))
             if key in pairs or [a, b] in unmeasured:
                 continue
             d = neighbour_km(g, stations, a, b)
-            if d is None:
-                unmeasured.append([a, b])
-            else:
+            if d is not None:
                 pairs[key] = round(d, 2)
+                continue
+            value, line = chainage_km(rows, a, b) if rows else (None, None)
+            if value is not None and value > 0:
+                pairs[key] = value
+                chainage.append([a, b, line])
+            else:
+                unmeasured.append([a, b])
+                if rows and line:
+                    conflicts.append([a, b, line])
     board = {
-        "meta": {"format": "brc-rail-radar-board-distances/1", "upstream": rev, "unmeasured": unmeasured,
+        "meta": {"format": "brc-rail-radar-board-distances/1", "upstream": rev,
+                 "chainage_source": "data/station_km.csv" if rows else None, "chainage": chainage,
+                 "unmeasured": unmeasured, "chainage_not_used": conflicts,
                  "licence": "Track geometry (c) OpenStreetMap contributors, ODbL 1.0, via TrainRadar"},
         "km": dict(sorted(pairs.items())),
     }
     BOARD_OUT.write_text(json.dumps(board, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"{BOARD_OUT.name}: {len(pairs)} neighbouring pairs; unmeasured: "
+    print(f"{BOARD_OUT.name}: {len(pairs)} neighbouring pairs ({len(chainage)} from chainage"
+          f"{'' if rows else ', no data/station_km.csv'}); unmeasured: "
           f"{', '.join(a + '-' + b for a, b in unmeasured) or 'none'}")
 
 
