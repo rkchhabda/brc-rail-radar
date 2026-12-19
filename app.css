@@ -427,6 +427,15 @@ footer label,footer #health{font-size:.77rem}
 #run-mode button[aria-pressed=true]{background:#16534d;border-color:#38a392;color:#a2f6e3}
 #run-mode select{font-size:.7rem;padding:.15rem .3rem;max-width:100%}
 #yesterday-list{margin-top:.45rem;max-height:18rem;overflow:auto}
+#exit-lines{display:flex;flex-direction:column;gap:.1rem;margin-top:.25rem}
+#exit-lines[hidden]{display:none}
+#exit-lines .y-pick{all:unset;cursor:pointer;font-size:.68rem;color:#cfe0ea;padding:.1rem;border-radius:4px;font-variant-numeric:tabular-nums}
+#exit-lines .y-pick:hover,#exit-lines .y-pick:focus-visible{background:#16334a;outline:1px solid #38a392}
+#exit-lines .y-pick[aria-pressed=true]{color:#a2f6e3}
+#exit-lines .y-sub{font-size:.64rem;color:#ffd166;padding:0 .1rem .1rem .6rem}
+#exit-lines .y-sub:empty{display:none}
+#yesterday-list .y-est{color:#ffd166}
+#yesterday-list .y-nc{color:#adb5bd}
 #yesterday-list .y-head{font-size:.68rem;color:#a7bfd2;margin:.2rem 0}
 #yesterday-list .y-table{width:100%;border-collapse:collapse;font-size:.68rem;font-variant-numeric:tabular-nums}
 #yesterday-list .y-table th{position:sticky;top:0;background:#132a40;color:#b5cada;text-align:left;padding:.15rem .25rem;font-weight:600}

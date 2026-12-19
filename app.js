@@ -2,7 +2,7 @@ import { DAY, IST_OFFSET, istParts, hms, activeRuns, measure, along, stationBoar
 import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=super1'
 import { LiveDataManager, boardRT, nextCheck, ScheduleChanges, localReports, movementTemplate, movementCSV } from './live-manager.js?v=csv15'
 import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, itinerary, lineType, runningInfo, classes, trainClass } from './network-config.js?v=lines1'
-import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yesterdayTrains } from './yesterday.js?v=y1'
+import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yesterdayTrains, punctualityEntries, punctuality, punctualityTrains, MAX_GAP } from './yesterday.js?v=y2'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -1011,6 +1011,7 @@ function updateManagementAndDashboard() {
 // Actual running from pjay-in/indian-railways-delays (NTES-derived, CC BY 4.0), built daily by
 // build_yesterday.py into actuals/<date>.json. Each train is banded at its last halt on a board.
 let runMode = 'now', yesterdayIndex = null, yesterdayReport = null, yesterdayList = null, yesterdayPick = null
+let exitDistances = null, punctualityList = null // exit-distances.json (track km, OSM via TrainRadar)
 const fmtMin = v => Number.isFinite(v) ? (v > 0 ? '+' + v : String(v)) : '—'
 async function loadYesterday(date) {
   try {
@@ -1026,14 +1027,21 @@ async function loadYesterday(date) {
     date ||= yesterdayIndex.at(-1)?.date
     if (!date) throw Error('no dates')
     $('run-date').value = date
-    yesterdayReport = null; yesterdayList = null; yesterdayPick = null
+    yesterdayReport = null; yesterdayList = null; yesterdayPick = null; punctualityList = null
     updateManagementAndDashboard()
     const res = await fetch('actuals/' + date + '.json', { cache: 'no-store' })
     if (!res.ok) throw Error('report ' + res.status)
     const report = await res.json()
     if (report?.meta?.date !== date) throw Error('date mismatch')
+    if (!exitDistances) {
+      try {
+        const dr = await fetch('exit-distances.json', { cache: 'no-store' })
+        exitDistances = dr.ok ? await dr.json() : { failed: true }
+      } catch { exitDistances = { failed: true } }
+    }
     yesterdayReport = report
     yesterdayList = yesterdayEntries(report)
+    punctualityList = punctualityEntries(report, exitDistances.failed ? {} : exitDistances)
   } catch {
     yesterdayReport = { failed: true }
   }
@@ -1044,6 +1052,7 @@ function setRunMode(mode) {
   for (const b of document.querySelectorAll('#run-mode [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode))
   $('run-date').hidden = mode !== 'yesterday' || !yesterdayIndex?.length
   $('yesterday-list').hidden = mode !== 'yesterday'
+  $('exit-lines').hidden = mode !== 'yesterday'
   if (mode === 'yesterday' && !yesterdayReport) loadYesterday()
   else updateManagementAndDashboard()
 }
@@ -1057,6 +1066,7 @@ function renderYesterday() {
     $('coverage').textContent = 'Yesterday –'; $('right-percent').textContent = 'RT% –'
     $('last-report').textContent = ''; $('unassigned').textContent = ''
     $('yesterday-list').replaceChildren()
+    $('exit-rt').textContent = 'Exit RT –'; $('start-rt').textContent = 'Right-time start –'; $('exit-unresolved').textContent = ''
   } else {
     const t = yesterdayTable(yesterdayList, filters)
     const cells = (id, c) => [['', c.total], ['right', c.right], ['late-10', c['late-10']], ['late-30', c['late-30']], ['late-31', c['late-31']], ['no-report', c['no-report']]]
@@ -1069,13 +1079,61 @@ function renderYesterday() {
     $('right-percent').textContent = `Division RT% ${valid ? (100 * d.right / valid).toFixed(1) + '%' : '—'} (${d.right}/${valid})`
     $('last-report').textContent = 'Actuals: pjay-in daily records (NTES-derived, CC BY 4.0)'
     $('unassigned').textContent = m.provisional ? 'Trains still running are added as later files arrive' : ''
+    renderPunctuality(filters)
     renderYesterdayList(filters)
   }
   if (body.innerHTML !== html) body.innerHTML = html
 }
+const pct = (right, valid) => valid ? (100 * right / valid).toFixed(1) + '%' : '—'
+const EXIT_BASIS = { measured: 'measured', estimated: 'estimated', 'no-report': 'no report', 'long-gap': `gap over ${MAX_GAP / 60} h`,
+  unresolved: 'exit not on ST/GER/GDA', incomplete: 'run incomplete' }
+function renderPunctuality(filters) {
+  const p = punctuality(punctualityList || [], filters), x = p.exit, s = p.start
+  const noDist = exitDistances?.failed ? ' · exit distances not loaded, no estimates' : ''
+  $('exit-rt').textContent = `Exit RT ${pct(x.right, x.valid)} (${x.right}/${x.valid}) · measured ${x.measured.right}/${x.measured.valid} · estimated ${x.estimated.right}/${x.estimated.valid} · not counted ${x.notCounted}${noDist}`
+  $('exit-rt').title = 'Each train once, where it leaves the division (ST, GER or GDA) or at its terminal inside. ' +
+    'Measured: delay reported at the exit halt or terminal. Estimated: no halt at the exit, interpolated between the last halt inside and the first halt outside in proportion to scheduled time (track distance share), only across a scheduled gap of 3 h or less. ' +
+    `Not counted: no report ${x.reasons['no-report']}, gap over 3 h ${x.reasons['long-gap']}, exit not on ST/GER/GDA ${x.reasons.unresolved}, run incomplete ${x.reasons.incomplete}. Click for the trains.`
+  $('exit-unresolved').textContent = x.unresolved.length ? 'Exit not on ST/GER/GDA: ' + x.unresolved.map(([via, n]) => `${via} ${n}`).join(' · ') : ''
+  $('exit-unresolved').title = 'Last halt inside → first halt outside. These routes need an exit added to network-config.js.'
+  $('start-rt').textContent = `Right-time start ${pct(s.right, s.valid)} (${s.right}/${s.valid})${s.noReport ? ` · no report ${s.noReport}` : ''}`
+  $('start-rt').title = 'Trains whose origin is inside the division: right time if they departed the origin 0 minutes late or less. Click for the trains.'
+  for (const id of ['exit-rt', 'start-rt']) $(id).setAttribute('aria-pressed', String(yesterdayPick?.list === $(id).dataset.ylist))
+}
+function renderPunctualityList(filters) {
+  const box = $('yesterday-list'), which = yesterdayPick.list
+  const rows = punctualityTrains(punctualityList || [], which, filters)
+  const head = document.createElement('p')
+  head.className = 'y-head'
+  head.textContent = `${which === 'exit' ? 'Division exit' : 'Right-time start at origin'} · ${rows.length} train${rows.length === 1 ? '' : 's'}`
+  const table = document.createElement('table')
+  table.className = 'y-table'
+  table.innerHTML = which === 'exit'
+    ? '<thead><tr><th>Train</th><th>Dir</th><th title="Exit station, or last halt inside → first halt outside">Exit</th><th title="Delay at the exit in minutes">Delay</th><th>Basis</th></tr></thead>'
+    : '<thead><tr><th>Train</th><th>Dir</th><th>Origin</th><th title="Departure delay at the origin in minutes">Delay</th><th>Basis</th></tr></thead>'
+  const tb = document.createElement('tbody')
+  for (const e of rows.slice(0, 60)) {
+    const tr = document.createElement('tr')
+    const cell = (text, cls, title) => { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; if (title) td.title = title; tr.append(td) }
+    cell(e.n, 'y-' + e.group, e.name + ' · ' + e.cat)
+    cell(e.direction === 'UNASSIGNED' ? '–' : e.direction === 'DOWN' ? 'DN' : 'UP')
+    if (which === 'exit') {
+      const where = e.at === 'terminal' ? `${e.exit} (terminal)` : e.at === 'pass' ? (e.exit ? `${e.exit} (via ${e.via})` : e.via) : (e.exit || e.lastIn)
+      cell(where, '', e.at === 'pass' && e.exit ? `No halt at ${e.exit}: last halt inside → first halt outside` : '')
+    } else cell(e.origin)
+    cell(fmtMin(e.delay), Number.isFinite(e.delay) && e.delay > 0 ? 'y-lost' : Number.isFinite(e.delay) ? 'y-made' : '')
+    cell(EXIT_BASIS[e.kind] || e.kind, e.kind === 'estimated' ? 'y-est' : e.kind === 'measured' ? '' : 'y-nc')
+    tb.append(tr)
+  }
+  table.append(tb)
+  const parts = [head, table]
+  if (rows.length > 60) { const more = document.createElement('p'); more.className = 'y-head'; more.textContent = `Showing 60 of ${rows.length}, most delayed first.`; parts.push(more) }
+  box.replaceChildren(...parts)
+}
 function renderYesterdayList(filters) {
   const box = $('yesterday-list')
   if (!yesterdayPick) { box.replaceChildren(); return }
+  if (yesterdayPick.list) return renderPunctualityList(filters)
   const { board, status } = yesterdayPick
   const rows = yesterdayTrains(yesterdayList, board, status, filters)
   const boardName = board ? MONITORING_GROUPS.find(g => g.id === board)?.name : 'Division'
@@ -1111,6 +1169,12 @@ function bindYesterday() {
     const b = e.target.closest('[data-yboard]')
     if (!b || runMode !== 'yesterday') return
     yesterdayPick = { board: b.dataset.yboard, status: b.dataset.ystatus }
+    updateManagementAndDashboard()
+  })
+  $('exit-lines').addEventListener('click', e => {
+    const b = e.target.closest('[data-ylist]')
+    if (!b || runMode !== 'yesterday') return
+    yesterdayPick = yesterdayPick?.list === b.dataset.ylist ? null : { list: b.dataset.ylist }
     updateManagementAndDashboard()
   })
 }
