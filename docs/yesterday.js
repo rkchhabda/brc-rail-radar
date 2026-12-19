@@ -107,6 +107,10 @@ export const EXITS = ['ST', 'GER', 'GDA']
 export const MAX_GAP = 180   // minutes: estimate only across a scheduled gap of 3 hours or less
 export const MAX_KMH = 160   // a resolved route implying more than this is treated as unresolved
 export const EXIT_KINDS = ['measured', 'estimated', 'no-report', 'long-gap', 'unresolved', 'incomplete']
+// Estimated exits join the headline Exit RT only if validate_exit_estimates.mjs shows a median absolute
+// error of 5 minutes or less at every exit. Check of 05–18 Dec 2026: ST 6 min (618 cases), GDA 4 min
+// (239), GER no cases (through trains do not halt there), so they are shown on a separate line.
+export const ESTIMATES_IN_HEADLINE = false
 
 const arrDelay = s => Number.isFinite(s[6]) ? s[6] : Number.isFinite(s[7]) ? s[7] : null
 const schAfter = s => Number.isFinite(s[3]) ? s[3] : s[2]   // leaving a halt
@@ -189,7 +193,8 @@ export function punctuality(list, { direction = '', group = '' } = {}) {
   const reasons = Object.fromEntries(EXIT_KINDS.slice(2).map(k => [k, exit.filter(e => e.kind === k).length]))
   const started = start.filter(e => e.kind === 'measured')
   return {
-    exit: { right: rt(measured) + rt(estimated), valid: measured.length + estimated.length,
+    exit: { right: rt(measured) + (ESTIMATES_IN_HEADLINE ? rt(estimated) : 0),
+      valid: measured.length + (ESTIMATES_IN_HEADLINE ? estimated.length : 0), withEstimates: ESTIMATES_IN_HEADLINE,
       measured: { right: rt(measured), valid: measured.length },
       estimated: { right: rt(estimated), valid: estimated.length },
       notCounted: exit.length - measured.length - estimated.length, reasons,
@@ -199,8 +204,10 @@ export function punctuality(list, { direction = '', group = '' } = {}) {
 }
 
 // Trains behind the exit or start line, most delayed first; rows without a delay last.
-export function punctualityTrains(list, which, { direction = '', group = '' } = {}) {
+// kind: '' all, 'estimated' only estimated, '-estimated' all but estimated.
+export function punctualityTrains(list, which, { direction = '', group = '', kind = '' } = {}) {
+  const k = e => !kind || (kind[0] === '-' ? e.kind !== kind.slice(1) : e.kind === kind)
   return list
-    .filter(e => e.list === which && (!direction || e.direction === direction) && (!group || e.group === group))
+    .filter(e => e.list === which && k(e) && (!direction || e.direction === direction) && (!group || e.group === group))
     .sort((a, b) => (b.delay ?? -1e9) - (a.delay ?? -1e9) || a.n.localeCompare(b.n))
 }

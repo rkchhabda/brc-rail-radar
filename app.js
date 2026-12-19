@@ -2,7 +2,7 @@ import { DAY, IST_OFFSET, istParts, hms, activeRuns, measure, along, stationBoar
 import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=super1'
 import { LiveDataManager, boardRT, nextCheck, ScheduleChanges, localReports, movementTemplate, movementCSV } from './live-manager.js?v=csv15'
 import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, itinerary, lineType, runningInfo, classes, trainClass } from './network-config.js?v=lines1'
-import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yesterdayTrains, punctualityEntries, punctuality, punctualityTrains, MAX_GAP } from './yesterday.js?v=y2'
+import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yesterdayTrains, punctualityEntries, punctuality, punctualityTrains, MAX_GAP } from './yesterday.js?v=y3'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -1066,7 +1066,7 @@ function renderYesterday() {
     $('coverage').textContent = 'Yesterday –'; $('right-percent').textContent = 'RT% –'
     $('last-report').textContent = ''; $('unassigned').textContent = ''
     $('yesterday-list').replaceChildren()
-    $('exit-rt').textContent = 'Exit RT –'; $('start-rt').textContent = 'Right-time start –'; $('exit-unresolved').textContent = ''
+    $('exit-rt').textContent = 'Exit RT –'; $('exit-est').textContent = 'Estimated exits –'; $('start-rt').textContent = 'Right-time start –'; $('exit-unresolved').textContent = ''
   } else {
     const t = yesterdayTable(yesterdayList, filters)
     const cells = (id, c) => [['', c.total], ['right', c.right], ['late-10', c['late-10']], ['late-30', c['late-30']], ['late-31', c['late-31']], ['no-report', c['no-report']]]
@@ -1090,22 +1090,31 @@ const EXIT_BASIS = { measured: 'measured', estimated: 'estimated', 'no-report': 
 function renderPunctuality(filters) {
   const p = punctuality(punctualityList || [], filters), x = p.exit, s = p.start
   const noDist = exitDistances?.failed ? ' · exit distances not loaded, no estimates' : ''
-  $('exit-rt').textContent = `Exit RT ${pct(x.right, x.valid)} (${x.right}/${x.valid}) · measured ${x.measured.right}/${x.measured.valid} · estimated ${x.estimated.right}/${x.estimated.valid} · not counted ${x.notCounted}${noDist}`
+  const ex = x.estimated
+  $('exit-rt').textContent = x.withEstimates
+    ? `Exit RT ${pct(x.right, x.valid)} (${x.right}/${x.valid}) · measured ${x.measured.right}/${x.measured.valid} · estimated ${ex.right}/${ex.valid} · not counted ${x.notCounted}${noDist}`
+    : `Exit RT ${pct(x.right, x.valid)} (${x.right}/${x.valid}) · measured exits only · not counted ${x.notCounted}${noDist}`
+  $('exit-est').hidden = x.withEstimates
+  $('exit-est').textContent = `Estimated exits ${pct(ex.right, ex.valid)} (${ex.right}/${ex.valid}) · not in Exit RT`
+  $('exit-est').title = 'Trains with no halt at the exit, estimated between the last halt inside and the first halt outside. ' +
+    'Kept out of the headline: checked against trains that did halt there (validate_exit_estimates.mjs), the median error was 6 min at ST and 4 min at GDA; GER could not be checked. Click for the trains.'
   $('exit-rt').title = 'Each train once, where it leaves the division (ST, GER or GDA) or at its terminal inside. ' +
-    'Measured: delay reported at the exit halt or terminal. Estimated: no halt at the exit, interpolated between the last halt inside and the first halt outside in proportion to scheduled time (track distance share), only across a scheduled gap of 3 h or less. ' +
+    'Measured: delay reported at the exit halt or terminal. Estimated exits (no halt at the exit) are on the next line and not in this figure. ' +
     `Not counted: no report ${x.reasons['no-report']}, gap over 3 h ${x.reasons['long-gap']}, exit not on ST/GER/GDA ${x.reasons.unresolved}, run incomplete ${x.reasons.incomplete}. Click for the trains.`
   $('exit-unresolved').textContent = x.unresolved.length ? 'Exit not on ST/GER/GDA: ' + x.unresolved.map(([via, n]) => `${via} ${n}`).join(' · ') : ''
   $('exit-unresolved').title = 'Last halt inside → first halt outside. These routes need an exit added to network-config.js.'
   $('start-rt').textContent = `Right-time start ${pct(s.right, s.valid)} (${s.right}/${s.valid})${s.noReport ? ` · no report ${s.noReport}` : ''}`
   $('start-rt').title = 'Trains whose origin is inside the division: right time if they departed the origin 0 minutes late or less. Click for the trains.'
-  for (const id of ['exit-rt', 'start-rt']) $(id).setAttribute('aria-pressed', String(yesterdayPick?.list === $(id).dataset.ylist))
+  for (const id of ['exit-rt', 'exit-est', 'start-rt']) $(id).setAttribute('aria-pressed', String(yesterdayPick?.list === $(id).dataset.ylist && (yesterdayPick?.kind || '') === pickKind($(id))))
 }
+// The headline exit line lists every exit except estimated ones when estimates are kept apart.
+const pickKind = b => b.dataset.ykind || (b.id === 'exit-rt' && !$('exit-est').hidden ? '-estimated' : '')
 function renderPunctualityList(filters) {
   const box = $('yesterday-list'), which = yesterdayPick.list
-  const rows = punctualityTrains(punctualityList || [], which, filters)
+  const rows = punctualityTrains(punctualityList || [], which, { ...filters, kind: yesterdayPick.kind || '' })
   const head = document.createElement('p')
   head.className = 'y-head'
-  head.textContent = `${which === 'exit' ? 'Division exit' : 'Right-time start at origin'} · ${rows.length} train${rows.length === 1 ? '' : 's'}`
+  head.textContent = `${which === 'exit' ? (yesterdayPick.kind === 'estimated' ? 'Estimated division exit' : 'Division exit') : 'Right-time start at origin'} · ${rows.length} train${rows.length === 1 ? '' : 's'}`
   const table = document.createElement('table')
   table.className = 'y-table'
   table.innerHTML = which === 'exit'
@@ -1174,7 +1183,8 @@ function bindYesterday() {
   $('exit-lines').addEventListener('click', e => {
     const b = e.target.closest('[data-ylist]')
     if (!b || runMode !== 'yesterday') return
-    yesterdayPick = yesterdayPick?.list === b.dataset.ylist ? null : { list: b.dataset.ylist }
+    const kind = pickKind(b)
+    yesterdayPick = yesterdayPick?.list === b.dataset.ylist && (yesterdayPick.kind || '') === kind ? null : { list: b.dataset.ylist, kind }
     updateManagementAndDashboard()
   })
 }
