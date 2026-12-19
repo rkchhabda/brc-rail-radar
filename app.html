@@ -103,6 +103,14 @@
           <div class="y-sub" id="exit-unresolved"></div>
           <button type="button" class="y-pick" id="start-rt" data-ylist="start">Right-time start –</button>
         </div>
+        <div id="board-loss" hidden>
+          <p class="y-title">Time lost by board</p>
+          <table id="loss-table" class="y-loss">
+            <thead><tr><th title="Control board">Board</th><th title="Minutes lost: sum of each train's net loss on the board">Lost</th><th title="Minutes made up: sum of each train's net gain on the board">Made up</th><th title="Lost minus made up">Net</th><th title="Trains losing 5 minutes or more on the board">5+</th><th title="Share of minutes from pieces split between boards by track km">Est. split</th><th title="Inside part of entries or exits through ST, GER or GDA without a halt there: estimated, not in Lost, Made up or Net">Boundary</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <div class="y-sub" id="loss-note"></div>
+        </div>
         <div id="yesterday-list" aria-live="polite" hidden></div>
       </section>
       <section id="selected-timing" aria-label="Selected train timing comparison">

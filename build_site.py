@@ -12,7 +12,7 @@ from import_wtt import BBOX, TR_CATEGORY, UPSTREAM_SHA, Geometry, basemap, corri
 ROOT = Path(__file__).resolve().parent
 OUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "docs"
 UPSTREAM = Path(os.environ.get("BRC_TRAINRADAR", ROOT.parent / "public-trainradar"))
-FILES = ("app.css", "app.js", "sim.js", "live.js", "live-manager.js", "network-config.js", "yesterday.js", "exit-distances.json")
+FILES = ("app.css", "app.js", "sim.js", "live.js", "live-manager.js", "network-config.js", "yesterday.js", "board-loss.js", "exit-distances.json", "board-distances.json")
 KEEP = ("actuals",)  # published daily by build_yesterday.py; kept across site rebuilds
 
 def build_public_snapshot():
@@ -96,7 +96,9 @@ def main():
         "Daily running records (docs/actuals): pjay-in/indian-railways-delays, NTES-derived, CC BY 4.0.\n"
         "Division-exit distances (exit-distances.json): track lengths derived from (c) OpenStreetMap contributors,\n"
         "  via TrainRadar commit 738838a53ce0d51097eedadad920371e9ac9e96f (build_exit_distances.py).\n"
-        "  This derived database is available under the Open Database License (ODbL 1.0):\n"
+        "Board distances (board-distances.json): km between neighbouring board stations, derived from\n"
+        "  (c) OpenStreetMap contributors via the same TrainRadar commit (build_exit_distances.py).\n"
+        "  These derived databases are available under the Open Database License (ODbL 1.0):\n"
         "  https://opendatacommons.org/licenses/odbl/1-0/ . Source: https://www.openstreetmap.org/copyright\n"
         "This snapshot contains no Working Time Table or private railway data.\n", encoding="utf-8")
     (OUT / ".nojekyll").write_text("", encoding="utf-8")

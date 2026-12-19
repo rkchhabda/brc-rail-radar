@@ -3,6 +3,7 @@ import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, i
 import { LiveDataManager, boardRT, nextCheck, ScheduleChanges, localReports, movementTemplate, movementCSV } from './live-manager.js?v=csv15'
 import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, itinerary, lineType, runningInfo, classes, trainClass } from './network-config.js?v=lines1'
 import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yesterdayTrains, punctualityEntries, punctuality, punctualityTrains, MAX_GAP } from './yesterday.js?v=y3'
+import { context as lossContext, boardLoss, boardTable, boardTrains, netIndex } from './board-loss.js?v=b1'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -1012,6 +1013,7 @@ function updateManagementAndDashboard() {
 // build_yesterday.py into actuals/<date>.json. Each train is banded at its last halt on a board.
 let runMode = 'now', yesterdayIndex = null, yesterdayReport = null, yesterdayList = null, yesterdayPick = null
 let exitDistances = null, punctualityList = null // exit-distances.json (track km, OSM via TrainRadar)
+let boardDistances = null, lossList = null, lossNet = new Map() // board-distances.json, time lost by board
 const fmtMin = v => Number.isFinite(v) ? (v > 0 ? '+' + v : String(v)) : '—'
 async function loadYesterday(date) {
   try {
@@ -1027,7 +1029,7 @@ async function loadYesterday(date) {
     date ||= yesterdayIndex.at(-1)?.date
     if (!date) throw Error('no dates')
     $('run-date').value = date
-    yesterdayReport = null; yesterdayList = null; yesterdayPick = null; punctualityList = null
+    yesterdayReport = null; yesterdayList = null; yesterdayPick = null; punctualityList = null; lossList = null; lossNet = new Map()
     updateManagementAndDashboard()
     const res = await fetch('actuals/' + date + '.json', { cache: 'no-store' })
     if (!res.ok) throw Error('report ' + res.status)
@@ -1039,9 +1041,17 @@ async function loadYesterday(date) {
         exitDistances = dr.ok ? await dr.json() : { failed: true }
       } catch { exitDistances = { failed: true } }
     }
+    if (!boardDistances) {
+      try {
+        const br = await fetch('board-distances.json', { cache: 'no-store' })
+        boardDistances = br.ok ? await br.json() : { failed: true }
+      } catch { boardDistances = { failed: true } }
+    }
     yesterdayReport = report
     yesterdayList = yesterdayEntries(report)
     punctualityList = punctualityEntries(report, exitDistances.failed ? {} : exitDistances)
+    lossList = boardLoss(report, lossContext(boardDistances.failed ? {} : boardDistances, exitDistances.failed ? {} : exitDistances))
+    lossNet = netIndex(lossList)
   } catch {
     yesterdayReport = { failed: true }
   }
@@ -1053,6 +1063,7 @@ function setRunMode(mode) {
   $('run-date').hidden = mode !== 'yesterday' || !yesterdayIndex?.length
   $('yesterday-list').hidden = mode !== 'yesterday'
   $('exit-lines').hidden = mode !== 'yesterday'
+  $('board-loss').hidden = mode !== 'yesterday'
   if (mode === 'yesterday' && !yesterdayReport) loadYesterday()
   else updateManagementAndDashboard()
 }
@@ -1066,6 +1077,7 @@ function renderYesterday() {
     $('coverage').textContent = 'Yesterday –'; $('right-percent').textContent = 'RT% –'
     $('last-report').textContent = ''; $('unassigned').textContent = ''
     $('yesterday-list').replaceChildren()
+    $('loss-table').querySelector('tbody').replaceChildren(); $('loss-note').textContent = ''
     $('exit-rt').textContent = 'Exit RT –'; $('exit-est').textContent = 'Estimated exits –'; $('start-rt').textContent = 'Right-time start –'; $('exit-unresolved').textContent = ''
   } else {
     const t = yesterdayTable(yesterdayList, filters)
@@ -1080,6 +1092,7 @@ function renderYesterday() {
     $('last-report').textContent = 'Actuals: pjay-in daily records (NTES-derived, CC BY 4.0)'
     $('unassigned').textContent = m.provisional ? 'Trains still running are added as later files arrive' : ''
     renderPunctuality(filters)
+    renderBoardLoss(filters)
     renderYesterdayList(filters)
   }
   if (body.innerHTML !== html) body.innerHTML = html
@@ -1141,10 +1154,54 @@ function renderPunctualityList(filters) {
   if (rows.length > 60) { const more = document.createElement('p'); more.className = 'y-head'; more.textContent = `Showing 60 of ${rows.length}, most delayed first.`; parts.push(more) }
   box.replaceChildren(...parts)
 }
+const f1 = v => Number.isFinite(v) ? v.toFixed(1) : '—'
+const fNet = v => Number.isFinite(v) ? (v > 0.05 ? '+' : '') + v.toFixed(1) : '—'
+function renderBoardLoss(filters) {
+  const t = boardTable(lossList || [], filters)
+  const row = (id, name, title, c, cls = '') => `<tr class="${cls}"><td><button data-yloss="${esc(id)}" title="${esc(title)}">${esc(name)}</button></td>` +
+    `<td class="lost">${f1(c.lost)}</td><td class="made">${f1(c.made)}</td><td class="${c.net > 0.05 ? 'lost' : c.net < -0.05 ? 'made' : ''}">${fNet(c.net)}</td>` +
+    `<td>${c.losing}</td><td>${c.estimatedShare === null ? '—' : Math.round(100 * c.estimatedShare) + '%'}</td><td>${c.boundary ? fNet(c.boundary) : '—'}</td></tr>`
+  const html = t.boards.map(b => row(b.id, b.name, b.title + ' · ' + b.trains + ' trains', b)).join('') +
+    row('', 'DIVISION', 'Each train once; includes minutes not attributed to a board', t.division, 'division-total')
+  const body = $('loss-table').querySelector('tbody')
+  if (body.innerHTML !== html) body.innerHTML = html
+  const d = t.division
+  $('loss-note').textContent = (d.notAttributedTrains ? `Not attributed: ${d.notAttributedTrains} train${d.notAttributedTrains === 1 ? '' : 's'}, ${fNet(d.notAttributed)} min (no known route or km) · ` : '') +
+    (boardDistances?.failed ? 'Board distances not loaded: no km splits · ' : '') + 'Minutes are delay changes between reported halts; split between boards by track km.'
+}
+const LOSS_BASIS = { exact: 'exact', 'estimated split': 'estimated split', 'partly estimated split': 'partly est. split',
+  'partly not attributed': 'partly not attributed', 'boundary estimate only': 'boundary only' }
+function renderLossList(filters) {
+  const box = $('yesterday-list'), board = yesterdayPick.loss
+  const rows = boardTrains(lossList || [], board, filters)
+  const head = document.createElement('p')
+  head.className = 'y-head'
+  head.textContent = `${board ? MONITORING_GROUPS.find(g => g.id === board)?.name : 'Division'} · time lost · ${rows.length} train${rows.length === 1 ? '' : 's'}`
+  const table = document.createElement('table')
+  table.className = 'y-table'
+  table.innerHTML = '<thead><tr><th>Train</th><th>Dir</th><th title="Minutes lost in pieces on the board">Lost</th><th title="Minutes made up in pieces on the board">Made</th><th title="Net change in delay on the board">Net</th><th>Basis</th></tr></thead>'
+  const tb = document.createElement('tbody')
+  for (const e of rows.slice(0, 60)) {
+    const tr = document.createElement('tr')
+    const cell = (text, cls, title) => { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; if (title) td.title = title; tr.append(td) }
+    cell(e.n, 'y-' + e.group, e.name + ' · ' + e.cat)
+    cell(e.direction === 'UNASSIGNED' ? '–' : e.direction === 'DOWN' ? 'DN' : 'UP')
+    cell(f1(e.lost)); cell(f1(e.made))
+    cell(fNet(e.net), e.net > 0.05 ? 'y-lost' : e.net < -0.05 ? 'y-made' : '')
+    cell(LOSS_BASIS[e.basis] || e.basis, e.basis === 'exact' ? '' : 'y-est',
+      e.pieces.map(p => `${p.kind} ${p.from}${p.from !== p.to ? '→' + p.to : ''} ${fNet(p.minutes)} (${p.basis})`).join('\n'))
+    tb.append(tr)
+  }
+  table.append(tb)
+  const parts = [head, table]
+  if (rows.length > 60) { const more = document.createElement('p'); more.className = 'y-head'; more.textContent = `Showing 60 of ${rows.length}, most minutes lost first.`; parts.push(more) }
+  box.replaceChildren(...parts)
+}
 function renderYesterdayList(filters) {
   const box = $('yesterday-list')
   if (!yesterdayPick) { box.replaceChildren(); return }
   if (yesterdayPick.list) return renderPunctualityList(filters)
+  if (yesterdayPick.loss !== undefined) return renderLossList(filters)
   const { board, status } = yesterdayPick
   const rows = yesterdayTrains(yesterdayList, board, status, filters)
   const boardName = board ? MONITORING_GROUPS.find(g => g.id === board)?.name : 'Division'
@@ -1154,7 +1211,7 @@ function renderYesterdayList(filters) {
   head.textContent = `${boardName} · ${bandName} · ${rows.length} train${rows.length === 1 ? '' : 's'}`
   const table = document.createElement('table')
   table.className = 'y-table'
-  table.innerHTML = '<thead><tr><th>Train</th><th>Dir</th><th title="First halt on the board and delay there">In</th><th title="Last halt on the board and delay there">Out</th><th title="Change in delay on the board; plus is time lost">±</th></tr></thead>'
+  table.innerHTML = '<thead><tr><th>Train</th><th>Dir</th><th title="First halt on the board and delay there">In</th><th title="Last halt on the board and delay there">Out</th><th title="Net minutes lost on the board (Time lost by board); plus is time lost">±</th></tr></thead>'
   const tb = document.createElement('tbody')
   for (const e of rows.slice(0, 60)) {
     const tr = document.createElement('tr')
@@ -1163,7 +1220,8 @@ function renderYesterdayList(filters) {
     cell(e.direction === 'UNASSIGNED' ? '–' : e.direction === 'DOWN' ? 'DN' : 'UP')
     cell(`${e.entry} ${fmtMin(e.entryDelay)}`)
     cell(`${e.exit} ${fmtMin(e.exitDelay)}`)
-    cell(fmtMin(e.change), Number.isFinite(e.change) && e.change > 0 ? 'y-lost' : Number.isFinite(e.change) && e.change < 0 ? 'y-made' : '')
+    const net = lossNet.get(`${e.n}|${e.start}|${e.board}`)
+    cell(fNet(net), net > 0.05 ? 'y-lost' : net < -0.05 ? 'y-made' : '')
     tb.append(tr)
   }
   table.append(tb)
@@ -1187,6 +1245,12 @@ function bindYesterday() {
     if (!b || runMode !== 'yesterday') return
     const kind = pickKind(b)
     yesterdayPick = yesterdayPick?.list === b.dataset.ylist && (yesterdayPick.kind || '') === kind ? null : { list: b.dataset.ylist, kind }
+    updateManagementAndDashboard()
+  })
+  $('loss-table').addEventListener('click', e => {
+    const b = e.target.closest('[data-yloss]')
+    if (!b || runMode !== 'yesterday') return
+    yesterdayPick = yesterdayPick?.loss === b.dataset.yloss ? null : { loss: b.dataset.yloss }
     updateManagementAndDashboard()
   })
 }
