@@ -12,7 +12,7 @@ from import_wtt import BBOX, TR_CATEGORY, UPSTREAM_SHA, Geometry, basemap, corri
 ROOT = Path(__file__).resolve().parent
 OUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "docs"
 UPSTREAM = Path(os.environ.get("BRC_TRAINRADAR", ROOT.parent / "public-trainradar"))
-FILES = ("app.css", "app.js", "sim.js", "live.js", "live-manager.js", "network-config.js", "yesterday.js", "board-loss.js", "daily-report.js", "trend.js", "pf-chart.js", "station.js", "exit-distances.json", "board-distances.json")
+FILES = ("app.css", "app.js", "sim.js", "live.js", "live-manager.js", "network-config.js", "yesterday.js", "board-loss.js", "daily-report.js", "trend.js", "pf-chart.js", "station.js", "live-monitor.js", "exit-distances.json", "board-distances.json")
 KEEP = ("actuals",)  # published daily by build_yesterday.py; kept across site rebuilds
 
 def build_public_snapshot():
