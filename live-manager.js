@@ -1,4 +1,4 @@
-import { requestLive, readLive, reportKey, PROVIDER } from './live.js?v=super1'
+import { requestLive, readLive, reportKey, PROVIDER, isoDate } from './live.js?v=super1'
 
 export class LiveDataManager {
   constructor() {
@@ -97,4 +97,99 @@ export function localReports(input,now){
     entries.set(key,{key,day,status:'ok',report:readLive(t,n,day,now)})
   }
   return entries
+}
+
+// Desktop bridge for user-prepared CSV. This is not a native ICMS schema.
+const fields='train_number,origin_date,station,event,scheduled_ist,actual_ist'
+const dayMs=86400000, offset=19800000
+const stampIST=t=>new Date(t+offset).toISOString().slice(0,19).replace('T',' ')
+function parseStamp(s){
+  if(!/^\d{4}-\d\d-\d\d [0-2]\d:[0-5]\d(:[0-5]\d)?$/.test(s)) return NaN
+  const full=s.length===16?s+':00':s
+  const t=Date.parse(full.replace(' ','T')+'+05:30')
+  return Number.isFinite(t)&&stampIST(t)===full?t:NaN
+}
+function eventsFor(legs){
+  const index=new Map()
+  for(const l of legs){
+    const [n,a,b,start,end]=l
+    for(const [station,event,time] of [[a,'DEP',start],[b,l[12]==='pass'?'PASS':'ARR',end]]){
+      const k=[n,station,event,time].join('/')
+      if(!index.has(k)) index.set(k,{n,station,event,time,variants:new Map()})
+      const v=index.get(k).variants
+      v.set(l[13]??'',(v.get(l[13]??'')||0)|l[6])
+    }
+  }
+  for(const {n,station,event,time} of index.values()){
+    if(event==='PASS') index.delete([n,station,'DEP',time].join('/'))
+  }
+  return index
+}
+function variantsAt(point,day){
+  const mask=1<<new Date(day*dayMs).getUTCDay()
+  return [...(point?.variants||[])].filter(([,days])=>days&mask).map(([v])=>v)
+}
+export function movementTemplate(legs,day){
+  const lines=[]
+  for(const p of eventsFor(legs).values()){
+    const origin=day-Math.floor(p.time/86400)
+    if(!/^\d{5}$/.test(p.n)||!/^[A-Z0-9]{1,8}$/.test(p.station)||variantsAt(p,origin).length!==1) continue
+    const scheduled=stampIST(origin*dayMs+p.time*1000-offset)
+    lines.push([p.n,isoDate(origin),p.station,p.event,scheduled,''])
+  }
+  lines.sort((a,b)=>a[4].localeCompare(b[4])||a[0].localeCompare(b[0]))
+  return [fields,...lines.map(l=>l.join(','))].join('\r\n')+'\r\n'
+}
+export function movementCSV(text,legs,now=Date.now()){
+  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/)
+  const cols=line=>line.split(',').map(x=>x.trim().replace(/^"([^"]*)"$/,'$1').trim())
+  if(cols(lines.shift()).join(',')!==fields) throw Error('Use the CSV template headings')
+  if(lines.length>50001) throw Error('Too many CSV rows')
+  const index=eventsFor(legs), services=new Map(), rejected=[]
+  let accepted=0, blank=0
+  for(const [i,line] of lines.entries()){
+    if(!line.trim()) continue
+    const reject=why=>rejected.push('Row '+(i+2)+' · '+why)
+    const cells=cols(line)
+    if(cells.length!==6){reject('Expected six columns');continue}
+    const [n,date,code,type,plan,actual]=cells
+    if(!actual){blank++;continue}
+    const day=Date.parse(date+'T00:00:00Z')/dayMs
+    if(!/^\d{5}$/.test(n)||!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isInteger(day)||isoDate(day)!==date){
+      reject('Check five-digit number and origin date');continue
+    }
+    const tt=parseStamp(plan), at=parseStamp(actual)
+    if(!Number.isFinite(tt)||!Number.isFinite(at)||at>now||at<day*dayMs-offset){
+      reject('Invalid IST date or future actual');continue
+    }
+    const variants=variantsAt(index.get([n,code,type,(tt+offset-day*dayMs)/1000].join('/')),day)
+    if(variants.length!==1){reject('No unique dated timetable match');continue}
+    const key=reportKey(n,day,PROVIDER,variants[0])
+    if(!services.has(key)) services.set(key,{number:n,date,variant:variants[0],events:[]})
+    services.get(key).events.push({code,type,tt,at,row:i+2})
+  }
+  const trains=[]
+  for(const {number,date,variant,events} of services.values()){
+    const rows=new Map()
+    events.sort((a,b)=>a.tt-b.tt||a.type.localeCompare(b.type))
+    let last=0, conflict=false
+    for(const {code,type,tt,at} of events){
+      const row=rows.get(code)||{station_code:code,stops:type!=='PASS'}
+      const part=type==='DEP'?'departure':'arrival'
+      if(at<last||row['actual_'+part+'_tm']!=null||row.stops!==(type!=='PASS')||
+         (rows.has(code)&&[...rows.keys()].at(-1)!==code) ||
+         (part==='arrival'&&row.actual_departure_tm!=null)){conflict=true;break}
+      row['actual_'+part+'_tm']=at
+      row['sch_'+part+'_tm']=tt
+      rows.set(code,row)
+      last=at
+    }
+    if(conflict){
+      for(const e of events) rejected.push('Row '+e.row+' · Conflicting service withheld')
+      continue
+    }
+    accepted+=events.length
+    trains.push({train_number:number,start_date:date,variant,lastUpdateIsoDate:new Date(last).toISOString(),days_schedule:[...rows.values()]})
+  }
+  return {reports:localReports({trains},now),accepted,blank,rejected}
 }
