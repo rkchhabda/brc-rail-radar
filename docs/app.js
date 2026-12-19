@@ -5,6 +5,7 @@ import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, itinerary, lineType, runni
 import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yesterdayTrains, punctualityEntries, punctuality, punctualityTrains, MAX_GAP } from './yesterday.js?v=y3'
 import { context as lossContext, boardLoss, boardTable, boardTrains, netIndex } from './board-loss.js?v=b1'
 import { buildDailyReport, buildDailyReportCSV, BAND_LABEL } from './daily-report.js?v=d1'
+import { trainHistory } from './trend.js?v=t1'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -1036,18 +1037,7 @@ async function loadYesterday(date) {
     if (!res.ok) throw Error('report ' + res.status)
     const report = await res.json()
     if (report?.meta?.date !== date) throw Error('date mismatch')
-    if (!exitDistances) {
-      try {
-        const dr = await fetch('exit-distances.json', { cache: 'no-store' })
-        exitDistances = dr.ok ? await dr.json() : { failed: true }
-      } catch { exitDistances = { failed: true } }
-    }
-    if (!boardDistances) {
-      try {
-        const br = await fetch('board-distances.json', { cache: 'no-store' })
-        boardDistances = br.ok ? await br.json() : { failed: true }
-      } catch { boardDistances = { failed: true } }
-    }
+    await ensureDistances()
     yesterdayReport = report
     yesterdayList = yesterdayEntries(report)
     punctualityList = punctualityEntries(report, exitDistances.failed ? {} : exitDistances)
@@ -1058,6 +1048,20 @@ async function loadYesterday(date) {
   }
   updateManagementAndDashboard()
 }
+async function ensureDistances() {
+  if (!exitDistances) {
+    try {
+      const dr = await fetch('exit-distances.json', { cache: 'no-store' })
+      exitDistances = dr.ok ? await dr.json() : { failed: true }
+    } catch { exitDistances = { failed: true } }
+  }
+  if (!boardDistances) {
+    try {
+      const br = await fetch('board-distances.json', { cache: 'no-store' })
+      boardDistances = br.ok ? await br.json() : { failed: true }
+    } catch { boardDistances = { failed: true } }
+  }
+}
 function setRunMode(mode) {
   runMode = mode
   for (const b of document.querySelectorAll('#run-mode [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode))
@@ -1066,6 +1070,7 @@ function setRunMode(mode) {
   $('exit-lines').hidden = mode !== 'yesterday'
   $('board-loss').hidden = mode !== 'yesterday'
   $('report-open').hidden = mode !== 'yesterday'
+  $('trend-open').hidden = mode !== 'yesterday'
   if (mode === 'yesterday' && !yesterdayReport) loadYesterday()
   else updateManagementAndDashboard()
 }
@@ -1272,15 +1277,20 @@ const n1 = v => Number.isFinite(v) ? v.toFixed(1) : '—'
 const net1 = v => Number.isFinite(v) ? (v > 0.05 ? '+' : v < -0.05 ? '−' : '') + Math.abs(v).toFixed(1) : '—'
 const share = v => Number.isFinite(v) ? Math.round(100 * v) + '%' : '—'
 function hideReport() {
-  if (!document.body.classList.contains('report-mode')) return
-  document.body.classList.remove('report-mode')
+  if ($('report-view').hidden) return
   $('report-view').hidden = true
+  leavePage()
+}
+function leavePage() {
+  if (!$('report-view').hidden || !$('trend-view').hidden) return
+  document.body.classList.remove('page-mode')
+  document.title = PAGE_TITLE
   fitted = false; drawStatic()
 }
 async function showReport() {
   const date = reportDate()
   if (!date || !STATIC) { hideReport(); return false }
-  document.body.classList.add('report-mode')
+  document.body.classList.add('page-mode')
   $('report-view').hidden = false
   document.title = `BRC daily punctuality report · ${date}`
   if (yesterdayReport?.meta?.date !== date || !lossList) {
@@ -1370,6 +1380,196 @@ function bindReport() {
   $('report-csv').onclick = downloadReportCSV
 }
 
+// ---------------------------------------------------------------- 30-day trend (#trend) and train history (#history=N)
+// trend.json is built by build_trend.mjs after each daily update; train history reads the daily files.
+const PAGE_TITLE = document.title
+let trendData = null, trendFromApp = false
+const dayReports = new Map()
+const BOARD_COLOURS = ['#1d5fa8', '#c77c00', '#2a9d5c', '#8e44ad']
+const trendRoute = () => {
+  const q = new URLSearchParams(location.hash.slice(1))
+  if (q.has('history')) return { history: (q.get('history') || '').trim().toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 6) }
+  return q.has('trend') ? { history: '' } : null
+}
+const shortDay = d => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' }).format(Date.parse(d + 'T12:00:00+05:30'))
+const rtRate = (r, v) => v ? 100 * r / v : null
+function hideTrend() {
+  if ($('trend-view').hidden) return
+  $('trend-view').hidden = true
+  leavePage()
+}
+async function showTrend() {
+  const route = trendRoute()
+  if (!route || !STATIC) { hideTrend(); return false }
+  document.body.classList.add('page-mode')
+  $('trend-view').hidden = false
+  document.title = route.history ? `BRC train history · ${route.history}` : 'BRC 30-day punctuality trend'
+  if (!trendData) {
+    $('trend-body').textContent = 'Loading 30-day trend…'
+    try {
+      const res = await fetch('actuals/trend.json', { cache: 'no-store' })
+      if (!res.ok) throw Error('trend ' + res.status)
+      trendData = await res.json()
+    } catch { trendData = { failed: true } }
+  }
+  if (!trendRoute()) return true
+  renderTrend()
+  if (route.history) {
+    await showHistory(route.history)
+    $('history-section')?.scrollIntoView()
+  } else window.scrollTo(0, 0)
+  return true
+}
+// Line chart as SVG. series: [{ name, colour, values: [number|null], bold }]; gaps break the line.
+function lineChart(dates, series, { unit = '', min, max, zero = false, label = '', provisional = [] } = {}) {
+  const W = 900, H = 230, L = 46, R = 14, T = 12, B = 30
+  const all = series.flatMap(s => s.values).filter(Number.isFinite)
+  if (!all.length) return '<p class="rv-note">No data.</p>'
+  let lo = min ?? Math.min(...all), hi = max ?? Math.max(...all)
+  if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0) }
+  if (hi === lo) { hi += 1; lo -= 1 }
+  const pad = (hi - lo) * 0.06; if (min === undefined) lo -= pad; if (max === undefined) hi += pad
+  const x = i => L + (dates.length < 2 ? (W - L - R) / 2 : i * (W - L - R) / (dates.length - 1))
+  const y = v => T + (hi - v) * (H - T - B) / (hi - lo)
+  const ticks = 5, step = (hi - lo) / ticks
+  let svg = `<svg class="rv-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">`
+  for (let k = 0; k <= ticks; k++) {
+    const v = lo + k * step
+    svg += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="rv-grid"/><text x="${L - 6}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${Math.round(v)}${unit}</text>`
+  }
+  if (zero && lo < 0 && hi > 0) svg += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" class="rv-zero"/>`
+  const every = Math.max(1, Math.ceil(dates.length / 10))
+  dates.forEach((d, i) => { if (i % every === 0 || i === dates.length - 1) svg += `<text x="${x(i).toFixed(1)}" y="${H - 10}" text-anchor="middle">${esc(shortDay(d))}${provisional[i] ? '*' : ''}</text>` })
+  for (const s of series) {
+    let path = '', pen = false
+    s.values.forEach((v, i) => { if (Number.isFinite(v)) { path += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true } else pen = false })
+    svg += `<path d="${path}" fill="none" stroke="${s.colour}" stroke-width="${s.bold ? 3 : 2}" stroke-linejoin="round"/>`
+    s.values.forEach((v, i) => {
+      if (!Number.isFinite(v)) return
+      svg += `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${s.bold ? 3.5 : 3}" fill="${provisional[i] ? '#fff' : s.colour}" stroke="${s.colour}" stroke-width="1.5"><title>${esc(s.name)} · ${esc(shortDay(dates[i]))}: ${v.toFixed(1)}${unit}${provisional[i] ? ' (provisional)' : ''}</title></circle>`
+    })
+  }
+  return svg + '</svg>'
+}
+const legendHtml = series => `<div class="rv-legend">${series.map(s => `<span><i style="background:${s.colour}"></i>${esc(s.name)}</span>`).join('')}</div>`
+function renderTrend() {
+  const body = $('trend-body'), t = trendData
+  if (!t || t.failed || !t.days?.length) { body.innerHTML = '<h1>30-day punctuality trend</h1><p>The trend could not be loaded.</p>'; return }
+  const dates = t.days.map(d => d.date), prov = t.days.map(d => d.provisional)
+  const boards = t.boards.map((b, i) => ({ ...b, colour: BOARD_COLOURS[i % BOARD_COLOURS.length] }))
+  const rtSeries = [...boards.map(b => ({ name: b.name, colour: b.colour, values: t.days.map(d => rtRate(d.boards[b.id].right, d.boards[b.id].valid)) })),
+    { name: 'Division', colour: '#111', bold: true, values: t.days.map(d => rtRate(d.division.right, d.division.valid)) }]
+  const exitSeries = [{ name: 'Exit right time', colour: '#111', bold: true, values: t.days.map(d => rtRate(d.exit.right, d.exit.valid)) },
+    { name: 'Right-time start', colour: '#2a9d5c', values: t.days.map(d => rtRate(d.start.right, d.start.valid)) }]
+  const netSeries = boards.map(b => ({ name: b.name, colour: b.colour, values: t.days.map(d => d.boards[b.id].net) }))
+  const avg = (vals) => { const v = vals.filter(Number.isFinite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null }
+  const summaryRows = [...boards.map(b => ({ name: b.name, rt: avg(t.days.map(d => rtRate(d.boards[b.id].right, d.boards[b.id].valid))), net: avg(t.days.map(d => d.boards[b.id].net)), losing: avg(t.days.map(d => d.boards[b.id].losing)) })),
+    { name: 'Division', total: true, rt: avg(t.days.map(d => rtRate(d.division.right, d.division.valid))), net: avg(t.days.map(d => d.division.net)), losing: avg(t.days.map(d => d.division.losing)) }]
+  const chronic = t.chronic.slice(0, 40)
+  const nameOf = id => boards.find(b => b.id === id)?.name || id
+  body.innerHTML = `
+  <header class="rv-head">
+    <h1>Vadodara Division · 30-day punctuality trend</h1>
+    <p class="rv-date">${esc(fmtDate(Date.parse(dates[0] + 'T12:00:00+05:30')))} – ${esc(fmtDate(Date.parse(dates.at(-1) + 'T12:00:00+05:30')))} · ${dates.length} days</p>
+    <p class="rv-meta">Passenger-carrying trains, each day 00:00–24:00 IST. Actual times: ${esc(t.source || 'pjay-in daily records')}. Days marked * (hollow points) are provisional: trains still running are added as later files arrive.</p>
+  </header>
+  <section class="rv-sec">
+    <h2>Averages over the period</h2>
+    <table class="rv-table"><thead><tr><th>Board</th><th>Right time at last halt on board</th><th>Net minutes lost per day</th><th>Trains losing 5+ min per day</th></tr></thead><tbody>
+      ${summaryRows.map(r => `<tr class="${r.total ? 'rv-total' : ''}"><th scope="row">${esc(r.name)}</th><td>${r.rt === null ? '—' : r.rt.toFixed(1) + '%'}</td><td>${net1(r.net)}</td><td>${r.losing === null ? '—' : r.losing.toFixed(1)}</td></tr>`).join('')}
+    </tbody></table>
+  </section>
+  <section class="rv-sec">
+    <h2>Right time at the last halt on each board</h2>
+    ${legendHtml(rtSeries)}${lineChart(dates, rtSeries, { unit: '%', min: 0, max: 100, label: 'Right-time percentage per board per day', provisional: prov })}
+    <p class="rv-note">Share of trains 0 minutes late or less at their last halt on the board; trains with no reported time are left out.</p>
+  </section>
+  <section class="rv-sec">
+    <h2>Exit right time and right-time start</h2>
+    ${legendHtml(exitSeries)}${lineChart(dates, exitSeries, { unit: '%', min: 0, max: 100, label: 'Division exit right time and right-time start per day', provisional: prov })}
+    <p class="rv-note">Exit right time is judged where each train leaves the division (ST, GER, GDA) or at its terminal inside, measured and estimated exits together.</p>
+  </section>
+  <section class="rv-sec">
+    <h2>Net minutes lost on each board</h2>
+    ${legendHtml(netSeries)}${lineChart(dates, netSeries, { unit: '', zero: true, label: 'Net minutes lost per board per day', provisional: prov })}
+    <p class="rv-note">Time lost minus time made up on the board, all trains of the day. Above zero means trains lost time on the board overall.</p>
+  </section>
+  <section class="rv-sec">
+    <h2>Trains losing ${t.lossThreshold}+ minutes on the same board on ${t.chronicDays} or more days</h2>
+    ${chronic.length ? `<table class="rv-table"><thead><tr><th>Train</th><th>Name</th><th>Board</th><th>Days</th><th>Minutes lost on those days</th><th>Average</th><th></th></tr></thead><tbody>
+      ${chronic.map(c => `<tr><th scope="row" class="rv-${esc(c.group)}">${esc(c.n)}</th><td class="rv-name">${esc(c.name)}</td><td>${esc(nameOf(c.board))}</td><td>${c.days}</td><td>${n1(c.net)}</td><td>${n1(c.average)}</td><td><a href="#history=${encodeURIComponent(c.n)}">History</a></td></tr>`).join('')}
+    </tbody></table>${t.chronic.length > chronic.length ? `<p class="rv-note">Showing 40 of ${t.chronic.length}, most days first.</p>` : ''}` : '<p>No train lost time on the same board that often.</p>'}
+  </section>
+  <section class="rv-sec" id="history-section">
+    <h2>Train history</h2>
+    <form id="history-form" class="rv-form"><label>Train number <input id="history-number" inputmode="numeric" maxlength="6" autocomplete="off"></label><button type="submit">Show</button></form>
+    <div id="history-body"><p class="rv-note">Enter a train number, or choose History in the table above.</p></div>
+  </section>
+  <section class="rv-sec rv-foot"><p>Unofficial monitoring aid built from public, NTES-derived records. Not for train control.</p></section>`
+  $('history-form').onsubmit = e => {
+    e.preventDefault()
+    const n = $('history-number').value.trim().toUpperCase().replace(/[^0-9A-Z]/g, '')
+    if (n) location.hash = 'history=' + n
+  }
+}
+async function loadAllReports() {
+  const res = await fetch('actuals/index.json', { cache: 'no-store' })
+  if (!res.ok) throw Error('index')
+  const dates = ((await res.json()).dates || []).map(d => d.date)
+  await Promise.all(dates.filter(d => !dayReports.has(d)).map(async d => {
+    const r = await fetch('actuals/' + d + '.json', { cache: 'no-store' })
+    if (r.ok) dayReports.set(d, await r.json())
+  }))
+  return dates.map(d => dayReports.get(d)).filter(Boolean)
+}
+async function showHistory(n) {
+  const box = $('history-body')
+  if (!box) return
+  $('history-number').value = n
+  box.innerHTML = '<p class="rv-note">Loading daily records…</p>'
+  let rows
+  try {
+    const reports = await loadAllReports()
+    await ensureDistances()
+    const xd = exitDistances.failed ? {} : exitDistances, bd = boardDistances.failed ? {} : boardDistances
+    rows = trainHistory(reports, n, xd, lossContext(bd, xd))
+  } catch { box.innerHTML = '<p>Daily records could not be loaded.</p>'; return }
+  if (trendRoute()?.history !== n) return
+  if (!rows.length) { box.innerHTML = `<p>No runs of train ${esc(n)} halted in the division in the last ${dayReports.size} days.</p>`; return }
+  const boards = trendData?.boards || MONITORING_GROUPS.map(g => ({ id: g.id, name: g.name }))
+  const ran = rows.filter(r => r.status !== 'cancelled')
+  const exitDelays = ran.map(r => r.exit && Number.isFinite(r.exit.delay) ? r.exit.delay : null)
+  const divNet = ran.map(r => r.division)
+  const series = [{ name: 'Delay at exit or terminal (min)', colour: '#111', bold: true, values: exitDelays },
+    { name: 'Net minutes lost in the division', colour: '#c0262c', values: divNet }]
+  const losing = boards.map(b => ({ ...b, days: ran.filter(r => (r.boards[b.id] ?? 0) >= 5).length, avg: (() => { const v = ran.map(r => r.boards[b.id]).filter(Number.isFinite); return v.length ? v.reduce((a, c) => a + c, 0) / v.length : null })() }))
+  const delayTxt = h => `${esc(h.code)} ${fmtMin(Number.isFinite(h.dep) ? h.dep : h.arr)}`
+  box.innerHTML = `
+    <p><strong>${esc(n)}</strong> ${esc(rows[0].name)} · ${rows.length} run${rows.length === 1 ? '' : 's'}${rows.length > ran.length ? `, ${rows.length - ran.length} cancelled` : ''}</p>
+    <table class="rv-table"><thead><tr><th>Board</th><th>Average net (min)</th><th>Runs losing 5+ min</th></tr></thead><tbody>
+      ${losing.map(b => `<tr><th scope="row">${esc(b.name)}</th><td>${net1(b.avg)}</td><td>${b.days} of ${ran.length}</td></tr>`).join('')}
+    </tbody></table>
+    ${ran.length > 1 ? legendHtml(series) + lineChart(ran.map(r => r.start), series, { zero: true, label: `Train ${n}: exit delay and minutes lost per run` }) : ''}
+    <table class="rv-table rv-hist"><thead><tr><th>Start</th><th>Halts in the division (delay)</th>${boards.map(b => `<th>${esc(b.name.replace(' Board', ''))}</th>`).join('')}<th>Division</th><th>Exit</th></tr></thead><tbody>
+      ${rows.map(r => r.status === 'cancelled'
+        ? `<tr><th scope="row">${esc(shortDay(r.start))}</th><td class="rv-name" colspan="${boards.length + 3}">Cancelled</td></tr>`
+        : `<tr><th scope="row">${esc(shortDay(r.start))}</th><td class="rv-name">${r.halts.map(delayTxt).join(' → ')}</td>${boards.map(b => `<td>${net1(r.boards[b.id])}</td>`).join('')}<td>${net1(r.division)}${r.estimatedSplit ? '*' : ''}</td><td>${r.exit ? `${esc(r.exit.at || '')} ${fmtMin(r.exit.delay)}${r.exit.kind === 'estimated' ? ' est.' : ''}` : '—'}</td></tr>`).join('')}
+    </tbody></table>
+    <p class="rv-note">Delay is minutes late at departure (arrival at the last halt). Board columns are net minutes lost (+) or made up (−) on the board; * includes an estimated split between boards. Start is the date the train left its origin.</p>`
+}
+function bindTrend() {
+  if (!STATIC) return
+  $('trend-open').onclick = () => { trendFromApp = true; location.hash = 'trend' }
+  $('trend-back').onclick = () => { trendFromApp = false; location.hash = '' }
+  $('trend-print').onclick = () => window.print()
+}
+function route() {
+  if (STATIC && reportDate()) { hideTrend(); showReport(); return true }
+  if (STATIC && trendRoute()) { hideReport(); showTrend(); return true }
+  hideReport(); hideTrend()
+  return followRecord()
+}
+
 async function init() {
   const res = await fetch(STATIC ? 'snapshot.json' : '/api/snapshot', { cache: 'no-store' })
   if (!res.ok) throw Error('snapshot')
@@ -1384,10 +1584,9 @@ async function init() {
   for(const [key,[,name]] of Object.entries(classes)) if(categories.has(key)) $('category').add(new Option(name,key))
   if (localStorage.getItem('brc-sidebar-collapsed') === '1') toggleSidebar(true)
   if (localStorage.getItem('brc-dashboard-collapsed') === '1') toggleDashboard(true)
-  bindControls(); bindYesterday(); bindReport(); legend(); drawStatic(); health()
-  window.addEventListener('hashchange', () => { if (STATIC && reportDate()) showReport(); else { hideReport(); followRecord() } })
-  if (STATIC && reportDate()) showReport()
-  else if (!followRecord() && VIEW.get('view')==='boards'){
+  bindControls(); bindYesterday(); bindReport(); bindTrend(); legend(); drawStatic(); health()
+  window.addEventListener('hashchange', route)
+  if (!route() && VIEW.get('view')==='boards'){
     $('su-cycle').checked=true
     openSupervisor('four')
   }

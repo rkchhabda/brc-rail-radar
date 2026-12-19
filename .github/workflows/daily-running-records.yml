@@ -29,8 +29,9 @@ jobs:
         with:
           node-version: '22'
       - run: pip install pyarrow==26.0.1
-      - run: node --test yesterday.test.mjs
+      - run: node --test yesterday.test.mjs board-loss.test.mjs trend.test.mjs
       - run: python build_yesterday.py --days 4 --keep 31
+      - run: node build_trend.mjs
       - name: Commit new records
         run: |
           git add docs/actuals

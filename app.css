@@ -460,38 +460,56 @@ footer label,footer #health{font-size:.77rem}
 #yesterday-list .y-made{color:#7fe0a6}
 /* Daily report (#report=YYYY-MM-DD): a page of its own, light like paper, prints on A4 portrait */
 #report-open{margin-left:auto}
-body.report-mode{display:block;height:auto;min-height:100dvh;overflow:auto;background:#eef1f4;color:#111}
-body.report-mode>:not(#report-view):not(script){display:none!important}
-#report-view{max-width:1000px;margin:0 auto;padding:.8rem 1rem 2rem}
-#report-view .rv-bar{position:sticky;top:0;z-index:2;display:flex;gap:.5rem;padding:.5rem 0;background:#eef1f4}
-#report-view .rv-bar button{font:600 .85rem "Segoe UI",system-ui,sans-serif;padding:.35rem .8rem;border:1px solid #8a9aa8;border-radius:5px;background:#fff;color:#123;cursor:pointer}
-#report-view .rv-bar button:disabled{opacity:.5;cursor:default}
-#report-body{background:#fff;color:#111;padding:1.2rem 1.4rem;border:1px solid #cdd5dc;border-radius:6px;font:13px/1.4 "Segoe UI",system-ui,sans-serif}
-#report-body h1{font-size:1.35rem;margin:0}
-#report-body h2{font-size:1.02rem;margin:0 0 .4rem;padding-bottom:.2rem;border-bottom:2px solid #1d4b6e;color:#1d4b6e}
-#report-body h3{font-size:.9rem;margin:.7rem 0 .3rem}
-#report-body .rv-date{font-size:1.05rem;font-weight:600;margin:.2rem 0}
-#report-body .rv-prov{display:inline-block;margin-left:.4rem;padding:0 .45rem;border:1px solid #b26a00;border-radius:4px;color:#8a5200;font-size:.8rem;font-weight:700}
-#report-body .rv-meta,#report-body .rv-note{color:#444;font-size:.8rem;margin:.3rem 0}
-#report-body .rv-sec{margin-top:1rem;break-inside:avoid}
-#report-body .rv-kpis{display:flex;flex-wrap:wrap;gap:1rem;margin:.3rem 0}
-#report-body .rv-kpis>div{flex:1 1 220px;border:1px solid #cdd5dc;border-radius:5px;padding:.5rem .7rem;display:flex;flex-direction:column}
-#report-body .rv-big{font-size:1.7rem;font-weight:700;font-variant-numeric:tabular-nums}
-#report-body .rv-kpis small{color:#555}
-#report-body .rv-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-#report-body .rv-table th,#report-body .rv-table td{border:1px solid #cdd5dc;padding:.22rem .4rem;text-align:right;white-space:nowrap}
-#report-body .rv-table thead th{background:#e9eff4;text-align:center}
-#report-body .rv-table tbody th{text-align:left}
-#report-body .rv-table td.rv-name{text-align:left;white-space:normal}
-#report-body .rv-total{font-weight:700;background:#f4f7f9}
-#report-body .rv-premium{color:#b0247a}#report-body .rv-express{color:#c0262c}#report-body .rv-local{color:#1d5fa8}
-#report-body .rv-foot ol{margin:.2rem 0 .4rem 1.1rem;padding:0;font-size:.78rem;color:#333}
-#report-body .rv-foot p{font-size:.78rem;color:#555}
+body.page-mode{display:block;height:auto;min-height:100dvh;overflow:auto;background:#eef1f4;color:#111}
+body.page-mode>:not(.page-view):not(script){display:none!important}
+.page-view[hidden]{display:none!important}
+.page-view{max-width:1000px;margin:0 auto;padding:.8rem 1rem 2rem}
+.page-view .rv-bar{position:sticky;top:0;z-index:2;display:flex;gap:.5rem;padding:.5rem 0;background:#eef1f4}
+.page-view .rv-bar button{font:600 .85rem "Segoe UI",system-ui,sans-serif;padding:.35rem .8rem;border:1px solid #8a9aa8;border-radius:5px;background:#fff;color:#123;cursor:pointer}
+.page-view .rv-bar button:disabled{opacity:.5;cursor:default}
+.rv-doc{background:#fff;color:#111;padding:1.2rem 1.4rem;border:1px solid #cdd5dc;border-radius:6px;font:13px/1.4 "Segoe UI",system-ui,sans-serif}
+.rv-doc h1{font-size:1.35rem;margin:0}
+.rv-doc h2{font-size:1.02rem;margin:0 0 .4rem;padding-bottom:.2rem;border-bottom:2px solid #1d4b6e;color:#1d4b6e}
+.rv-doc h3{font-size:.9rem;margin:.7rem 0 .3rem}
+.rv-doc header.rv-head{display:block;position:static;background:none;color:#111;padding:0;margin:0 0 .6rem;border:0;border-bottom:2px solid #1f3a5f;box-shadow:none;height:auto;min-height:0;grid-template-columns:none}
+.rv-doc header.rv-head h1{color:#1f3a5f}
+.rv-doc .rv-date{font-size:1.05rem;font-weight:600;margin:.2rem 0}
+.rv-doc .rv-prov{display:inline-block;margin-left:.4rem;padding:0 .45rem;border:1px solid #b26a00;border-radius:4px;color:#8a5200;font-size:.8rem;font-weight:700}
+.rv-doc .rv-meta,.rv-doc .rv-note{color:#444;font-size:.8rem;margin:.3rem 0}
+.rv-doc .rv-sec{margin-top:1rem;break-inside:avoid}
+.rv-doc .rv-kpis{display:flex;flex-wrap:wrap;gap:1rem;margin:.3rem 0}
+.rv-doc .rv-kpis>div{flex:1 1 220px;border:1px solid #cdd5dc;border-radius:5px;padding:.5rem .7rem;display:flex;flex-direction:column}
+.rv-doc .rv-big{font-size:1.7rem;font-weight:700;font-variant-numeric:tabular-nums}
+.rv-doc .rv-kpis small{color:#555}
+.rv-doc .rv-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.rv-doc .rv-table th,.rv-doc .rv-table td{border:1px solid #cdd5dc;padding:.22rem .4rem;text-align:right;white-space:nowrap}
+.rv-doc .rv-table thead th{background:#e9eff4;text-align:center}
+.rv-doc .rv-table tbody th{text-align:left}
+.rv-doc .rv-table td.rv-name{text-align:left;white-space:normal}
+.rv-doc .rv-total{font-weight:700;background:#f4f7f9}
+.rv-doc .rv-premium{color:#b0247a}.rv-doc .rv-express{color:#c0262c}.rv-doc .rv-local{color:#1d5fa8}
+.rv-doc .rv-foot ol{margin:.2rem 0 .4rem 1.1rem;padding:0;font-size:.78rem;color:#333}
+.rv-doc .rv-foot p{font-size:.78rem;color:#555}
 @media print{
   @page{size:A4 portrait;margin:12mm}
-  body.report-mode{background:#fff}
-  #report-view{max-width:none;padding:0}
-  #report-view .rv-bar{display:none}
-  #report-body{border:0;padding:0;font-size:9.5pt}
-  #report-body .rv-sec{margin-top:.6rem}
+  body.page-mode{background:#fff}
+  .page-view{max-width:none;padding:0}
+  .page-view .rv-bar{display:none}
+  .rv-doc{border:0;padding:0;font-size:9.5pt}
+  .rv-doc .rv-sec{margin-top:.6rem}
 }
+/* 30-day trend (#trend) and train history (#history=N) */
+.rv-doc .rv-chart{display:block;width:100%;height:auto;margin:.2rem 0}
+.rv-doc .rv-chart text{font:11px "Segoe UI",system-ui,sans-serif;fill:#444}
+.rv-doc .rv-chart .rv-grid{stroke:#e3e8ec;stroke-width:1}
+.rv-doc .rv-chart .rv-zero{stroke:#7a8794;stroke-width:1.2;stroke-dasharray:4 3}
+.rv-doc .rv-legend{display:flex;flex-wrap:wrap;gap:.3rem 1rem;font-size:.8rem;color:#333}
+.rv-doc .rv-legend i{display:inline-block;width:14px;height:3px;margin-right:.35rem;vertical-align:middle;border-radius:2px}
+.rv-doc .rv-form{display:flex;gap:.5rem;align-items:center;margin:.3rem 0 .6rem}
+.rv-doc .rv-form input{font:inherit;width:7rem;padding:.25rem .4rem;border:1px solid #8a9aa8;border-radius:4px}
+.rv-doc .rv-form button{font:600 .85rem "Segoe UI",system-ui,sans-serif;padding:.28rem .8rem;border:1px solid #8a9aa8;border-radius:5px;background:#fff;color:#123;cursor:pointer}
+.rv-doc .rv-hist{margin-top:.6rem}
+.rv-doc .rv-table a{color:#1d4b6e}
+@media print{.rv-doc .rv-form{display:none}}
+.rv-doc .rv-form input{background:#fff;color:#111;border:1px solid #888;border-radius:4px;padding:.2rem .4rem;width:7rem}
+.rv-doc .rv-form label{color:#333}

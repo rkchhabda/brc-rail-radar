@@ -142,7 +142,7 @@ test('rule 1: pieces add up exactly to the total change for every train in docs/
 })
 
 test('acceptance: 12934 on 2026-12-17 gives GER +0.2, BRC +2.5, ST +4.3, total +7.0', () => {
-  const report = reports.find(r => r.meta.date === '2026-12-17')
+  const report = JSON.parse(readFileSync(new URL('./test-fixtures/actuals-2026-12-17.json', import.meta.url), 'utf8')) // frozen copy: docs/actuals changes daily
   const rows = boardLoss({ runs: report.runs.filter(x => x.n === '12934') }, real)
   const net = b => rows.find(e => e.board === b).net
   for (const [b, v] of [['group-3', 0.2], ['group-2', 2.5], ['group-1', 4.3], ['division', 7.0]])
