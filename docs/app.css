@@ -533,3 +533,4 @@ body.page-mode>:not(.page-view):not(script){display:none!important}
 .rv-doc .tl-key-plan{background:none!important;border:1px solid #555}
 .rv-doc .tl-key-clash{background:#888!important;outline:2px solid #000}
 @media print{.rv-doc .st-form,.rv-doc .st-win{display:none}.rv-doc .st-lost td{background:none;font-weight:700}}
+#yesterday-list td:first-child[class^="y-"]{cursor:pointer;text-decoration:underline dotted}
