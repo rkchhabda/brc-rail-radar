@@ -93,3 +93,121 @@ export function trainsIn(list, board, status, filters = {}) {
       (!direction || e.direction === direction) && (!group || e.group === group))
     .sort((a, b) => (b.exitDelay ?? -1e9) - (a.exitDelay ?? -1e9) || a.n.localeCompare(b.n))
 }
+
+// ---------------------------------------------------------------- division exit and right-time start
+// Exit: where each train leaves the division through ST, GER or GDA, or the terminal where it ends
+// inside. build_yesterday.py keeps one halt before and one after the division, so a first kept halt
+// inside the division with no scheduled arrival is the origin, and a last kept halt inside with no
+// scheduled departure is the terminal.
+//
+// distances (exit-distances.json, from TrainRadar / OpenStreetMap track):
+//   inside[code][exit]  km along division track from a division station to an exit
+//   outside[code]       [exit, km] for a station beyond an exit, reached without re-entering
+export const EXITS = ['ST', 'GER', 'GDA']
+export const MAX_GAP = 180   // minutes: estimate only across a scheduled gap of 3 hours or less
+export const MAX_KMH = 160   // a resolved route implying more than this is treated as unresolved
+export const EXIT_KINDS = ['measured', 'estimated', 'no-report', 'long-gap', 'unresolved', 'incomplete']
+// Estimated exits join the headline Exit RT only if validate_exit_estimates.mjs shows a median absolute
+// error of 5 minutes or less at every exit. Check of 05–18 Dec 2026: ST 6 min (618 cases), GDA 4 min
+// (239), GER no cases (through trains do not halt there), so they are shown on a separate line.
+export const ESTIMATES_IN_HEADLINE = false
+
+const arrDelay = s => Number.isFinite(s[6]) ? s[6] : Number.isFinite(s[7]) ? s[7] : null
+const schAfter = s => Number.isFinite(s[3]) ? s[3] : s[2]   // leaving a halt
+const schBefore = s => Number.isFinite(s[2]) ? s[2] : s[3]  // reaching a halt
+
+// Delay where the train leaves the division, measured or estimated.
+// kind: measured | estimated | no-report | long-gap | unresolved | incomplete
+export function exitPoint(run, distances = {}, exits = EXITS) {
+  const x = exitRaw(run, distances, exits)
+  return x && { ...x, band: band(x.delay) }
+}
+function exitRaw(run, distances, exits) {
+  const stops = run.stops
+  const idx = stops.reduce((a, s, i) => (s[1] ? i : a), -1)
+  if (idx < 0) return null
+  const last = stops[idx], next = stops[idx + 1]
+  const base = { exit: last[0], via: null, time: schAfter(last), lastIn: last[0], firstOut: next ? next[0] : null }
+  if (!next && !Number.isFinite(last[3])) {
+    const d = Number.isFinite(last[6]) ? last[6] : null
+    return { ...base, at: 'terminal', time: last[2], kind: d === null ? 'no-report' : 'measured', delay: d }
+  }
+  if (exits.includes(last[0])) {
+    const d = stopDelay(last)
+    return { ...base, at: 'exit-halt', kind: d === null ? 'no-report' : 'measured', delay: d }
+  }
+  if (!next) return { ...base, at: 'open', kind: 'incomplete', delay: null }
+  // No halt at the exit: interpolate between the last halt inside and the first halt outside.
+  const via = `${last[0]}→${next[0]}`
+  const out = distances.outside?.[next[0]]
+  const kmIn = out ? distances.inside?.[last[0]]?.[out[0]] : undefined
+  const t1 = schAfter(last), t2 = schBefore(next), gap = t2 - t1
+  if (!out || !Number.isFinite(kmIn) || !Number.isFinite(gap) || gap <= 0 || kmIn + out[1] <= 0 ||
+      (kmIn + out[1]) / (gap / 60) > MAX_KMH)
+    return { ...base, at: 'pass', exit: null, via, kind: 'unresolved', delay: null }
+  const share = kmIn / (kmIn + out[1])
+  const res = { ...base, at: 'pass', exit: out[0], via, time: t1 + gap * share, share }
+  if (gap > MAX_GAP) return { ...res, kind: 'long-gap', delay: null }
+  const d1 = stopDelay(last), d2 = arrDelay(next)
+  if (d1 === null || d2 === null) return { ...res, kind: 'no-report', delay: null }
+  return { ...res, kind: 'estimated', delay: Math.round(d1 + (d2 - d1) * share) }
+}
+
+// Departure delay at the origin, for trains that start inside the division.
+export function startPoint(run) {
+  const first = run.stops[0]
+  if (!first || !first[1] || Number.isFinite(first[2]) || !Number.isFinite(first[3])) return null
+  const d = Number.isFinite(first[7]) ? first[7] : null
+  return { origin: first[0], time: first[3], kind: d === null ? 'no-report' : 'measured', delay: d }
+}
+
+const inDate = t => Number.isFinite(t) && t >= 0 && t < 1440
+
+// One row per train for the exit list and one for the start list (on the report date).
+export function punctualityEntries(report, distances = {}, exits = EXITS) {
+  const out = []
+  for (const run of report?.runs || []) {
+    if (run.status === 'cancelled' || !Array.isArray(run.stops)) continue
+    const inside = run.stops.filter(s => s[1])
+    if (!inside.length) continue
+    const common = { n: run.n, start: run.start, name: run.name, cat: run.cat, group: categoryGroup(run.cat),
+      direction: direction(run.n, inside) }
+    const x = exitPoint(run, distances, exits)
+    if (x && inDate(x.time)) out.push({ ...common, ...x, list: 'exit', band: band(x.delay) })
+    const s = startPoint(run)
+    if (s && inDate(s.time)) out.push({ ...common, ...s, list: 'start', band: band(s.delay) })
+  }
+  return out
+}
+
+// Exit RT: right time over trains with a measured or estimated delay, the two also counted apart.
+// Start RT: right time over origins with a reported departure.
+export function punctuality(list, { direction = '', group = '' } = {}) {
+  const keep = e => (!direction || e.direction === direction) && (!group || e.group === group)
+  const exit = list.filter(e => e.list === 'exit' && keep(e))
+  const start = list.filter(e => e.list === 'start' && keep(e))
+  const rt = rows => rows.filter(e => e.band === 'right').length
+  const measured = exit.filter(e => e.kind === 'measured'), estimated = exit.filter(e => e.kind === 'estimated')
+  const routes = {}
+  for (const e of exit) if (e.kind === 'unresolved') routes[e.via] = (routes[e.via] || 0) + 1
+  const reasons = Object.fromEntries(EXIT_KINDS.slice(2).map(k => [k, exit.filter(e => e.kind === k).length]))
+  const started = start.filter(e => e.kind === 'measured')
+  return {
+    exit: { right: rt(measured) + (ESTIMATES_IN_HEADLINE ? rt(estimated) : 0),
+      valid: measured.length + (ESTIMATES_IN_HEADLINE ? estimated.length : 0), withEstimates: ESTIMATES_IN_HEADLINE,
+      measured: { right: rt(measured), valid: measured.length },
+      estimated: { right: rt(estimated), valid: estimated.length },
+      notCounted: exit.length - measured.length - estimated.length, reasons,
+      unresolved: Object.entries(routes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])) },
+    start: { right: rt(started), valid: started.length, noReport: start.length - started.length }
+  }
+}
+
+// Trains behind the exit or start line, most delayed first; rows without a delay last.
+// kind: '' all, 'estimated' only estimated, '-estimated' all but estimated.
+export function punctualityTrains(list, which, { direction = '', group = '', kind = '' } = {}) {
+  const k = e => !kind || (kind[0] === '-' ? e.kind !== kind.slice(1) : e.kind === kind)
+  return list
+    .filter(e => e.list === which && k(e) && (!direction || e.direction === direction) && (!group || e.group === group))
+    .sort((a, b) => (b.delay ?? -1e9) - (a.delay ?? -1e9) || a.n.localeCompare(b.n))
+}

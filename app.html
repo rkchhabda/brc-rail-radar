@@ -97,6 +97,12 @@
         </table>
         <div class="coverage-line"><span id="coverage">Coverage –</span><span id="right-percent">RT% –</span></div>
         <div class="coverage-meta"><span id="last-report">Last update –</span><span id="unassigned">Unassigned –</span></div>
+        <div id="exit-lines" hidden>
+          <button type="button" class="y-pick" id="exit-rt" data-ylist="exit">Exit RT –</button>
+          <button type="button" class="y-pick" id="exit-est" data-ylist="exit" data-ykind="estimated">Estimated exits –</button>
+          <div class="y-sub" id="exit-unresolved"></div>
+          <button type="button" class="y-pick" id="start-rt" data-ylist="start">Right-time start –</button>
+        </div>
         <div id="yesterday-list" aria-live="polite" hidden></div>
       </section>
       <section id="selected-timing" aria-label="Selected train timing comparison">
