@@ -1,4 +1,9 @@
 *.pdf
+# ICMS platform charts and other workbooks stay on the PCs (see station view)
+*.xlsx
+*.xls
+*.xlsm
+PF OCCUPATION/
 *.sqlite*
 *.png
 *.log
