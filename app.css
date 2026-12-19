@@ -513,3 +513,23 @@ body.page-mode>:not(.page-view):not(script){display:none!important}
 @media print{.rv-doc .rv-form{display:none}}
 .rv-doc .rv-form input{background:#fff;color:#111;border:1px solid #888;border-radius:4px;padding:.2rem .4rem;width:7rem}
 .rv-doc .rv-form label{color:#333}
+/* station view */
+.rv-doc .st-form{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin:.4rem 0}
+.rv-doc .st-form select{background:#fff;color:#111;border:1px solid #888;border-radius:4px;padding:.15rem .3rem}
+.rv-doc .st-form button,.rv-doc .st-win button{background:#f2f5f8;color:#111;border:1px solid #889;border-radius:4px;padding:.15rem .55rem;cursor:pointer}
+.rv-doc .st-win{margin-left:auto;display:inline-flex;gap:.25rem}
+.rv-doc .st-win button[aria-pressed="true"]{background:#1f3a5f;color:#fff;border-color:#1f3a5f}
+.rv-doc .st-warn{color:#8a1c1c}
+.rv-doc .st-table td.rv-name,.rv-doc .rv-table td.rv-name{text-align:left}
+.rv-doc .st-table a{font-weight:700;text-decoration:none}
+.rv-doc .st-lost td{background:#fff1e6}
+.rv-doc .tl text{font-size:10px;fill:#333}
+.rv-doc .tl .tl-pf{font-weight:700;font-size:11px}
+.rv-doc .tl .tl-grid{stroke:#e2e7ec}
+.rv-doc .tl .tl-sep{stroke:#cfd6dd}
+.rv-doc .tl .tl-plan{fill:none;stroke:#555;stroke-width:1}
+.rv-doc .tl .tl-clash{stroke:#000;stroke-width:2}
+.rv-doc .tl .tl-no{fill:#fff;font-size:8.5px;font-weight:700}
+.rv-doc .tl-key-plan{background:none!important;border:1px solid #555}
+.rv-doc .tl-key-clash{background:#888!important;outline:2px solid #000}
+@media print{.rv-doc .st-form,.rv-doc .st-win{display:none}.rv-doc .st-lost td{background:none;font-weight:700}}

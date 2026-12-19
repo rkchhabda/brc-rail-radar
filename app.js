@@ -6,6 +6,8 @@ import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yeste
 import { context as lossContext, boardLoss, boardTable, boardTrains, netIndex } from './board-loss.js?v=b1'
 import { buildDailyReport, buildDailyReportCSV, BAND_LABEL } from './daily-report.js?v=d1'
 import { trainHistory } from './trend.js?v=t1'
+import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
+import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -1071,6 +1073,7 @@ function setRunMode(mode) {
   $('board-loss').hidden = mode !== 'yesterday'
   $('report-open').hidden = mode !== 'yesterday'
   $('trend-open').hidden = mode !== 'yesterday'
+  $('station-open').hidden = mode !== 'yesterday'
   if (mode === 'yesterday' && !yesterdayReport) loadYesterday()
   else updateManagementAndDashboard()
 }
@@ -1282,7 +1285,7 @@ function hideReport() {
   leavePage()
 }
 function leavePage() {
-  if (!$('report-view').hidden || !$('trend-view').hidden) return
+  if (!$('report-view').hidden || !$('trend-view').hidden || !$('station-view').hidden) return
   document.body.classList.remove('page-mode')
   document.title = PAGE_TITLE
   fitted = false; drawStatic()
@@ -1563,10 +1566,148 @@ function bindTrend() {
   $('trend-back').onclick = () => { trendFromApp = false; location.hash = '' }
   $('trend-print').onclick = () => window.print()
 }
+// ---------------------------------------------------------------- station view
+// #station=BRC&date=YYYY-MM-DD. Actual times from the public daily records; planned platforms only from
+// platform charts the user loads on this PC (kept in this browser, never uploaded or published).
+let stationFromApp = false, pfCharts = loadCharts(), stationWindow = 'all'
+const STATION_COLOURS = { premium: '#d81b60', express: '#c62828', local: '#1565c0', unknown: '#777' }
+const hhmm = t => Number.isFinite(t) ? String(Math.floor(((t % 1440) + 1440) % 1440 / 60)).padStart(2, '0') + ':' + String(((t % 60) + 60) % 60).padStart(2, '0') + (t >= 1440 ? ' +1' : t < 0 ? ' −1' : '') : '—'
+const stationRoute = () => {
+  const p = new URLSearchParams(location.hash.slice(1))
+  const code = (p.get('station') || '').toUpperCase()
+  if (!p.has('station')) return null
+  const date = p.get('date')
+  return { code: /^[A-Z]{1,5}$/.test(code) ? code : '', date: date && /^\d{4}-\d\d-\d\d$/.test(date) ? date : '' }
+}
+function hideStation() {
+  if ($('station-view').hidden) return
+  $('station-view').hidden = true
+  leavePage()
+}
+async function showStation() {
+  const route = stationRoute()
+  if (!route || !STATIC) { hideStation(); return false }
+  document.body.classList.add('page-mode')
+  $('station-view').hidden = false
+  const box = $('station-body')
+  let dates
+  try {
+    const res = await fetch('actuals/index.json', { cache: 'no-store' })
+    if (!res.ok) throw Error('index')
+    dates = (await res.json()).dates || []
+  } catch { box.innerHTML = '<p>The daily records could not be loaded.</p>'; return true }
+  const date = route.date || $('run-date').value || dates.at(-1)?.date
+  if (!dates.some(d => d.date === date)) { box.innerHTML = `<p>No daily records for ${esc(date)}. Records are kept for the last ${dates.length} days.</p>`; return true }
+  if (!dayReports.has(date)) {
+    box.textContent = 'Loading daily records…'
+    const r = await fetch('actuals/' + date + '.json', { cache: 'no-store' })
+    if (r.ok) dayReports.set(date, await r.json())
+  }
+  const now = stationRoute()
+  if (!now || (now.code || '') !== route.code || (now.date && now.date !== route.date)) return true
+  renderStation(dayReports.get(date), route.code || 'BRC', date, dates)
+  return true
+}
+function pfTimeline(rows, clashes, platforms, [from, to]) {
+  const W = 1000, L = 46, lane = 26, sub = 11, H = 22 + platforms.length * lane
+  const x = t => L + (Math.min(Math.max(t, from), to) - from) / (to - from) * (W - L - 6)
+  const clashed = new Set(clashes.flatMap(c => [c.a.n + '|' + c.a.sch, c.b.n + '|' + c.b.sch]))
+  const ticks = [], step = to - from > 720 ? 120 : 60
+  for (let t = from; t <= to; t += step) ticks.push(`<line x1="${x(t)}" x2="${x(t)}" y1="16" y2="${H}" class="tl-grid"/><text x="${x(t)}" y="11" text-anchor="middle">${hhmm(t).slice(0, 5)}</text>`)
+  const bars = platforms.map((pf, i) => {
+    const y = 20 + i * lane
+    const mine = rows.filter(r => r.pf === pf)
+    const parts = [`<text x="4" y="${y + 15}" class="tl-pf">PF ${esc(pf)}</text><line x1="${L}" x2="${W - 6}" y1="${y + lane - 2}" y2="${y + lane - 2}" class="tl-sep"/>`]
+    for (const r of mine) {
+      const a = Number.isFinite(r.pfArr) ? r.pfArr : r.pfDep - 2, d = Number.isFinite(r.pfDep) ? r.pfDep : r.pfArr + 2
+      if (Number.isFinite(a) && d > from && a < to) parts.push(`<rect x="${x(a)}" y="${y + 1}" width="${Math.max(2, x(d) - x(a))}" height="${sub - 2}" class="tl-plan"><title>${esc(r.n)} planned ${hhmm(r.pfArr)}–${hhmm(r.pfDep)}</title></rect>`)
+      const o = occupancy(r)
+      if (o && o[1] > from && o[0] < to) {
+        const w = Math.max(3, x(o[1]) - x(o[0]))
+        const bad = clashed.has(r.n + '|' + r.sch)
+        parts.push(`<rect x="${x(o[0])}" y="${y + sub}" width="${w}" height="${sub}" fill="${STATION_COLOURS[r.group]}"${bad ? ' class="tl-clash"' : ''}><title>${esc(r.n)} ${esc(r.name)} actual ${hhmm(r.actArr)}–${hhmm(r.actDep)}${bad ? ' · overlapped another train planned on this platform' : ''}</title></rect>`)
+        if (w >= 30) parts.push(`<text x="${x(o[0]) + 2}" y="${y + sub + 9}" class="tl-no">${esc(r.n)}</text>`)
+      }
+    }
+    return parts.join('')
+  }).join('')
+  return `<svg class="rv-chart tl" viewBox="0 0 ${W} ${H + 4}" role="img" aria-label="Platform occupation, planned and actual">${ticks.join('')}${bars}</svg>`
+}
+function renderStation(report, code, date, dates) {
+  const box = $('station-body')
+  const stations = divisionStations(report)
+  const chart = pfCharts[code] || null
+  const rows = withPlatforms(stationRows(report, code), chart, date)
+  const sum = stationSummary(rows)
+  const clashes = chart ? platformClashes(rows) : []
+  const name = data?.stations?.[code]?.[2] || ''
+  document.title = `BRC station view · ${code} · ${date}`
+  const loaded = Object.keys(pfCharts).sort()
+  const order = [...loaded.filter(c => stations.some(s => s.code === c)), ...stations.map(s => s.code).filter(c => !loaded.includes(c))]
+  const windows = { all: [0, 1440], '0': [0, 360], '6': [360, 720], '12': [720, 1080], '18': [1080, 1440] }
+  const rate = (r, v) => v ? `${Math.round(100 * r / v)}% <small>(${r}/${v})</small>` : '—'
+  const unplanned = chart ? rows.filter(r => !r.pf) : []
+  box.innerHTML = `
+  <header class="rv-head">
+    <h1>${esc(code)}${name ? ' · ' + esc(name) : ''} · Station view</h1>
+    <p class="rv-date">${esc(fmtDate(Date.parse(date + 'T12:00:00+05:30')))}${report.meta?.provisional ? ' <span class="rv-prov">Provisional</span>' : ''}</p>
+    <p class="rv-meta">Passenger-carrying trains with a scheduled time at ${esc(code)} between 00:00 and 24:00 IST. Actual times: ${esc(report.meta?.attribution || 'public daily records')} (${esc(report.meta?.licence || '')}).</p>
+  </header>
+  <form class="rv-form st-form">
+    <label>Station <select id="st-code">${order.map(c => `<option value="${esc(c)}"${c === code ? ' selected' : ''}>${esc(c)}${loaded.includes(c) ? ' · PF chart' : ''}</option>`).join('')}</select></label>
+    <label>Date <select id="st-date">${[...dates].reverse().map(d => `<option value="${d.date}"${d.date === date ? ' selected' : ''}>${esc(fmtDate(Date.parse(d.date + 'T12:00:00+05:30')))}${d.provisional ? ' · provisional' : ''}</option>`).join('')}</select></label>
+    <button type="button" id="pf-load">Load platform charts…</button>
+    ${loaded.length ? `<button type="button" id="pf-clear">Remove charts from this PC</button>` : ''}
+  </form>
+  <p class="rv-note st-pfnote">${loaded.length
+    ? `Platform charts on this PC: ${loaded.map(c => `${esc(c)} (exported ${esc(pfCharts[c].exported || '?')}, ${pfCharts[c].entries.length} trains)`).join(', ')}. Kept in this browser only; not uploaded or published.`
+    : 'No platform charts on this PC. Load the ICMS platform occupation chart files (.xlsx) to add planned platforms. They are read in this browser and kept on this PC only; nothing is uploaded or published.'}</p>
+  <h2>Summary</h2>
+  <table class="rv-table"><thead><tr><th>Trains</th><th>Arrived right time</th><th>Departed right time</th><th>Right-time start (trains starting here)</th><th>Average departure delay</th><th>Minutes lost at station</th><th>Trains losing 5+ min here</th>${chart ? '<th>Planned-platform overlaps</th>' : ''}</tr></thead>
+  <tbody><tr><td>${sum.trains}</td><td>${rate(sum.arrivals.right, sum.arrivals.valid)}</td><td>${rate(sum.departures.right, sum.departures.valid)}</td><td>${rate(sum.starts.right, sum.starts.valid)}</td><td>${Number.isFinite(sum.meanDepDelay) ? sum.meanDepDelay.toFixed(1) + ' min' : '—'}</td><td>${sum.lostMinutes} <small>(made up ${sum.madeMinutes})</small></td><td>${sum.losing5}</td>${chart ? `<td>${clashes.length}</td>` : ''}</tr></tbody></table>
+  ${chart ? `
+  <h2>Platform occupation</h2>
+  <div class="rv-legend"><span><i class="tl-key-plan"></i>Planned (chart)</span><span><i style="background:${STATION_COLOURS.premium}"></i>Rajdhani, Shatabdi, Vande Bharat…</span><span><i style="background:${STATION_COLOURS.express}"></i>Mail/Express</span><span><i style="background:${STATION_COLOURS.local}"></i>Passenger, MEMU, DEMU</span><span><i class="tl-key-clash"></i>Overlap on planned PF</span>
+    <span class="st-win">${Object.keys(windows).map(k => `<button type="button" data-win="${k}" aria-pressed="${k === stationWindow}">${k === 'all' ? 'All day' : hhmm(windows[k][0]).slice(0, 2) + '–' + hhmm(windows[k][1] % 1440 || 1440).slice(0, 2).replace('00', '24')}</button>`).join('')}</span></div>
+  ${pfTimeline(rows, clashes, chart.platforms, windows[stationWindow] || windows.all)}
+  <p class="rv-note">Upper bar: planned time on the platform from the chart. Lower bar: actual arrival to departure from the daily records, on the planned platform (the records do not say which platform was actually used). Overlapping actual stays on one planned platform mean one train was taken on another line.</p>
+  ${clashes.length ? `<table class="rv-table"><thead><tr><th>From</th><th>PF</th><th>Trains</th><th>Overlap</th></tr></thead><tbody>${clashes.map(c => `<tr><td>${hhmm(c.from)}</td><td>${esc(c.pf)}</td><td class="rv-name">${esc(c.a.n)} ${esc(c.a.name)} · ${esc(c.b.n)} ${esc(c.b.name)}</td><td>${c.minutes} min</td></tr>`).join('')}</tbody></table>` : ''}
+  ${unplanned.length ? `<p class="rv-note">Not on the chart: ${unplanned.map(r => esc(r.n)).join(', ')}.</p>` : ''}` : ''}
+  <h2>Trains</h2>
+  <table class="rv-table st-table"><thead><tr><th>Train</th><th>Name</th><th>From → To</th>${chart ? '<th>PF</th>' : ''}<th>Sch arr</th><th>Act arr</th><th>Late arr</th><th>Sch dep</th><th>Act dep</th><th>Late dep</th><th>Lost here</th></tr></thead><tbody>
+  ${rows.map(r => `<tr${Number.isFinite(r.lost) && r.lost >= 5 ? ' class="st-lost"' : ''}><td><a href="#history=${esc(r.n)}" style="color:${STATION_COLOURS[r.group]}">${esc(r.n)}</a></td><td class="rv-name">${esc(r.name)}</td><td class="rv-name">${esc(r.from)} → ${esc(r.to)}</td>${chart ? `<td>${r.pf ? esc(r.pf) + (r.pfOtherDay ? '*' : '') : '—'}</td>` : ''}<td>${r.starts ? 'Starts' : hhmm(r.schArr)}</td><td>${r.starts ? '' : hhmm(r.actArr)}</td><td>${fmtMin(r.arrDelay)}</td><td>${r.ends ? 'Ends' : hhmm(r.schDep)}</td><td>${r.ends ? '' : hhmm(r.actDep)}</td><td>${fmtMin(r.depDelay)}</td><td>${fmtMin(r.lost)}</td></tr>`).join('')}
+  </tbody></table>
+  <p class="rv-note">Late = minutes behind schedule (right time is 0 or less). Lost here = late departure minus late arrival.${chart ? ' PF* = the chart lists this train on other days only.' : ''} Train numbers open the train's 30-day history.</p>
+  <p class="rv-note">Unofficial monitoring aid built from public, NTES-derived records. Not for train control.</p>`
+  const go = (c, d) => { location.hash = `station=${c}&date=${d}` }
+  $('st-code').onchange = e => go(e.target.value, date)
+  $('st-date').onchange = e => go(code, e.target.value)
+  $('pf-load').onclick = () => $('pf-files').click()
+  if ($('pf-clear')) $('pf-clear').onclick = () => { clearCharts(); pfCharts = {}; renderStation(report, code, date, dates) }
+  box.querySelectorAll('[data-win]').forEach(b => b.onclick = () => { stationWindow = b.dataset.win; renderStation(report, code, date, dates) })
+  $('pf-files').onchange = async e => {
+    const problems = []
+    for (const f of e.target.files) {
+      try { const c = await readChartFile(await f.arrayBuffer()); pfCharts[c.station] = c; if (c.unparsed.length) problems.push(`${f.name}: ${c.unparsed.length} lines not read`) }
+      catch (err) { problems.push(`${f.name}: ${err.message}`) }
+    }
+    e.target.value = ''
+    if (!saveCharts(pfCharts)) problems.push('Could not keep the charts in this browser (storage full or blocked); they will be lost on reload.')
+    renderStation(report, code, date, dates)
+    if (problems.length) box.querySelector('.st-pfnote').insertAdjacentHTML('afterend', `<p class="rv-note st-warn">${problems.map(esc).join('<br>')}</p>`)
+  }
+}
+function bindStation() {
+  if (!STATIC) return
+  $('station-open').onclick = () => { stationFromApp = true; location.hash = `station=BRC&date=${$('run-date').value || ''}` }
+  $('station-back').onclick = () => { stationFromApp = false; location.hash = '' }
+  $('station-print').onclick = () => window.print()
+}
 function route() {
-  if (STATIC && reportDate()) { hideTrend(); showReport(); return true }
-  if (STATIC && trendRoute()) { hideReport(); showTrend(); return true }
-  hideReport(); hideTrend()
+  if (STATIC && reportDate()) { hideTrend(); hideStation(); showReport(); return true }
+  if (STATIC && trendRoute()) { hideReport(); hideStation(); showTrend(); return true }
+  if (STATIC && stationRoute()) { hideReport(); hideTrend(); showStation(); return true }
+  hideReport(); hideTrend(); hideStation()
   return followRecord()
 }
 
@@ -1584,7 +1725,7 @@ async function init() {
   for(const [key,[,name]] of Object.entries(classes)) if(categories.has(key)) $('category').add(new Option(name,key))
   if (localStorage.getItem('brc-sidebar-collapsed') === '1') toggleSidebar(true)
   if (localStorage.getItem('brc-dashboard-collapsed') === '1') toggleDashboard(true)
-  bindControls(); bindYesterday(); bindReport(); bindTrend(); legend(); drawStatic(); health()
+  bindControls(); bindYesterday(); bindReport(); bindTrend(); bindStation(); legend(); drawStatic(); health()
   window.addEventListener('hashchange', route)
   if (!route() && VIEW.get('view')==='boards'){
     $('su-cycle').checked=true

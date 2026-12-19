@@ -31,6 +31,7 @@ Plan and decisions: "BRC Division punctuality monitoring plan" (Claude Doc kept 
 - Loko live reports only on a person's click: no polling, no timers that call Loko.
 - No caution-order or level-crossing data in the repo or the app.
 - Never commit .xlsx, .pdf, .sqlite or anything from the parent folder.
+- ICMS exports (platform occupation charts in "PF OCCUPATION", anything headed "ICMS") stay on the PCs. The station view reads them in the browser (pf-chart.js) and keeps them in localStorage only. Never convert them into a file in the repo, a test fixture or docs/; tests use made-up chart lines.
 
 ## Code rules
 - Plain ES modules and SVG; no build step, no npm dependencies.
