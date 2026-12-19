@@ -504,7 +504,29 @@ function performancePanel(n) {
   </div>`
 }
 
+// Actual times for the panel from the public daily records (Yesterday mode, selected date).
+function recordRun(n) {
+  if (runMode !== 'yesterday' || !yesterdayReport) return null
+  const list = (yesterdayReport.runs || []).filter(r => r.n === n && r.status !== 'cancelled')
+  return list.find(r => r.stops.some(s => s[1] && [s[2], s[3]].some(t => Number.isFinite(t) && t >= 0 && t < 1440))) || list[0] || null
+}
+function recordTimingComparison(n, rec) {
+  const clock = t => Number.isFinite(t) ? hhmm(t) : '—'
+  const late = d => Number.isFinite(d) ? (d <= 0 ? (d === 0 ? 'RT' : d + 'm') : '+' + d + 'm') : '—'
+  const counts = new Map()
+  for (const s of rec.stops) counts.set(s[0], (counts.get(s[0]) || 0) + 1)
+  const rows = rec.stops.filter(s => s[1] || data.stations[s[0]]).map(s => {
+    const [code, , schArr, schDep, actArr, actDep, arrDelay, depDelay] = s
+    return `<tr${s[1] ? '' : ' class="stale"'}><td>${esc(code)}</td><td>${clock(schArr)}</td><td>${clock(actArr)}</td><td>${late(Number.isFinite(actArr) ? arrDelay : null)}</td><td>${clock(schDep)}</td><td>${clock(actDep)}</td><td>${late(Number.isFinite(actDep) ? depDelay : null)}</td></tr>`
+  })
+  if (!rows.length) return '<p class="hint">No halts of this train in the daily records for this date.</p>'
+  return `<table class="timing-table"><tr><th>Station</th><th>Sch Arr</th><th>Act Arr</th><th>Δ</th><th>Sch Dep</th><th>Act Dep</th><th>Δ</th></tr>${rows.join('')}</table>
+    <p class="hint">Halts only, from the public daily records for ${esc(yesterdayReport.meta.date)} (run started ${esc(rec.start)}; ${esc(yesterdayReport.meta.attribution || 'NTES-derived')}). Times are IST; +1 is the next day. Grey rows are outside the division.</p>`
+}
 function trainTimingComparison(n) {
+  const rec = recordRun(n)
+  if (rec) return recordTimingComparison(n, rec)
+  if (runMode === 'yesterday' && yesterdayReport) return '<p class="hint">This train is not in the daily records for the selected date.</p>'
   const scheduled = trainTimeline(n)
   const report = currentReport(n)
   if (live && selectedDays.has(n) && selectedDays.get(n) !== suggestedRunDay(n).day)
@@ -528,7 +550,7 @@ function trainTimingComparison(n) {
     return `<tr class="${stale}${latest}"><td>${esc(r.code)}</td><td>${formatScheduled(r.arr)}</td><td>${formatActual(arrActual)}</td><td>${diff(arrActual, r.arr)}</td><td>${formatScheduled(r.dep)}</td><td>${formatActual(depActual)}</td><td>${diff(depActual, r.dep)}</td></tr>`
   })
   if (!rows.length) return '<p class="hint">No available station comparison.</p>'
-  return `<table class="timing-table"><tr><th>Station</th><th>TT Arr</th><th>Act Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Δ</th></tr>${rows.join('')}</table>`
+  return `<table class="timing-table"><tr><th>Station</th><th>TT Arr</th><th>Act Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Δ</th></tr>${rows.join('')}</table>${report ? '' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
 }
 
 // ---------------------------------------------------------------- live reports (click only)
@@ -1242,6 +1264,11 @@ function renderYesterdayList(filters) {
   box.replaceChildren(...parts)
 }
 function bindYesterday() {
+  // A train number in the Yesterday lists opens the train panel with that date's actual times.
+  $('yesterday-list').addEventListener('click', e => {
+    const td = e.target.closest('td')
+    if (td && td.cellIndex === 0 && /^\d{5}$/.test(td.textContent.trim())) pickTrain(td.textContent.trim())
+  })
   if (!STATIC) return
   $('run-mode').hidden = false
   $('run-mode').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setRunMode(b.dataset.mode) })
