@@ -421,3 +421,18 @@ footer label,footer #health{font-size:.77rem}
   #su-body section:has(>p){min-height:0}
   #su-monitor{gap:.3em}
 }
+/* Now / Yesterday running position */
+#run-mode{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;margin:.1rem 0 .45rem}
+#run-mode button{font-size:.7rem;padding:.18rem .55rem;border:1px solid #304a5f;border-radius:5px;background:#10263a;color:#b5cada;cursor:pointer}
+#run-mode button[aria-pressed=true]{background:#16534d;border-color:#38a392;color:#a2f6e3}
+#run-mode select{font-size:.7rem;padding:.15rem .3rem;max-width:100%}
+#yesterday-list{margin-top:.45rem;max-height:18rem;overflow:auto}
+#yesterday-list .y-head{font-size:.68rem;color:#a7bfd2;margin:.2rem 0}
+#yesterday-list .y-table{width:100%;border-collapse:collapse;font-size:.68rem;font-variant-numeric:tabular-nums}
+#yesterday-list .y-table th{position:sticky;top:0;background:#132a40;color:#b5cada;text-align:left;padding:.15rem .25rem;font-weight:600}
+#yesterday-list .y-table td{padding:.13rem .25rem;border-bottom:1px solid #1d3448;white-space:nowrap}
+#yesterday-list .y-premium{color:#ff89dc;font-weight:650}
+#yesterday-list .y-express{color:#ff6468;font-weight:650}
+#yesterday-list .y-local{color:#70b8ff;font-weight:650}
+#yesterday-list .y-lost{color:#ff8a8a}
+#yesterday-list .y-made{color:#7fe0a6}

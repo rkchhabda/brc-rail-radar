@@ -1,0 +1,44 @@
+name: Daily running records
+
+# Builds docs/actuals from the public pjay-in daily files (NTES-derived, CC BY 4.0)
+# for the "Yesterday" section-wise running position. A day's file is usually
+# published the next morning, so this runs twice a day.
+on:
+  schedule:
+    - cron: '17 2 * * *'   # 07:47 IST
+    - cron: '17 9 * * *'   # 14:47 IST, in case a file is published late
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-running-records
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install pyarrow==26.0.1
+      - run: node --test yesterday.test.mjs
+      - run: python build_yesterday.py --days 4 --keep 31
+      - name: Commit new records
+        run: |
+          git add docs/actuals
+          if git diff --cached --quiet; then
+            echo "No new records"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Daily running records $(date -u +%F)"
+          git push

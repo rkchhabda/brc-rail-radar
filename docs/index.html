@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BRC Rail Radar · Public Train Movement Dashboard</title>
-<link rel="stylesheet" href="./app.css?v=20261219-radar14">
+<link rel="stylesheet" href="./app.css?v=2026-12-19T080634_0530">
 </head>
 <body>
 <div id="banner" role="status"><span>PUBLIC TIMETABLE</span><b>REPORTS ON REQUEST</b><small>Unofficial information · Not for train control</small></div>
@@ -86,12 +86,18 @@
       <button id="right-panel-toggle" aria-expanded="true" type="button" aria-label="Collapse right panel">▸</button>
       <section id="running-panel" aria-label="Section-wise train running position">
         <h2>Section-wise train running position</h2>
+        <div id="run-mode" role="group" aria-label="Time frame" hidden>
+          <button type="button" data-mode="now" aria-pressed="true">Now</button>
+          <button type="button" data-mode="yesterday" aria-pressed="false">Yesterday</button>
+          <select id="run-date" aria-label="Report date" hidden></select>
+        </div>
         <table id="status-table">
           <thead><tr><th title="Monitoring section">Section</th><th title="Total active trains">Total</th><th title="Right time or early">TR</th><th title="Late above 0 and up to 10 minutes">≤10</th><th title="Late above 10 and up to 30 minutes">11–30</th><th title="Late above 30 minutes">&gt;30</th><th title="No fresh running report">NR</th></tr></thead>
           <tbody></tbody>
         </table>
         <div class="coverage-line"><span id="coverage">Coverage –</span><span id="right-percent">RT% –</span></div>
         <div class="coverage-meta"><span id="last-report">Last update –</span><span id="unassigned">Unassigned –</span></div>
+        <div id="yesterday-list" aria-live="polite" hidden></div>
       </section>
       <section id="selected-timing" aria-label="Selected train timing comparison">
         <h2>Train timing comparison</h2>
@@ -127,6 +133,6 @@
 <dialog id="hub"><div class="hub-top"><strong>Arrivals &amp; departures</strong><button id="hub-close" aria-label="Close station board">✕</button></div>
 <div id="hub-tabs"></div><div class="hub-tools"><select id="hub-hours" aria-label="Hours ahead"><option value="1">Next hour</option><option value="3" selected>Next 3 hours</option><option value="6">Next 6 hours</option></select><select id="hub-type" aria-label="Events"><option value="">All events</option><option value="arr">Arrivals</option><option value="dep">Departures</option><option value="pass">Passes</option></select><button id="hub-live">Check live station</button></div>
 <p id="hub-state" role="status"></p><div id="hub-scroll"><table><thead><tr><th>Train</th><th>Event</th><th>TT</th><th>Actual</th><th>Expected</th><th>Δ min</th><th>PF</th><th>Report</th></tr></thead><tbody id="hub-rows"></tbody></table></div><small>IST · Includes previous hour · All sections · Loko / public timetable · Unofficial · Not for train control</small></dialog>
-<script type="module" src="./app.js?v=20261219-csv15"></script>
+<script type="module" src="./app.js?v=2026-12-19T080634_0530"></script>
 </body>
 </html>

@@ -13,3 +13,5 @@ build/
 release/
 browser-profile/
 feeds/
+
+.cache/

@@ -2,6 +2,7 @@ import { DAY, IST_OFFSET, istParts, hms, activeRuns, measure, along, stationBoar
 import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=super1'
 import { LiveDataManager, boardRT, nextCheck, ScheduleChanges, localReports, movementTemplate, movementCSV } from './live-manager.js?v=csv15'
 import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, itinerary, lineType, runningInfo, classes, trainClass } from './network-config.js?v=lines1'
+import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yesterdayTrains } from './yesterday.js?v=y1'
 
 const $ = id => document.getElementById(id)
 const NS = 'http://www.w3.org/2000/svg'
@@ -946,6 +947,7 @@ function updateManagementAndDashboard() {
     })
   }
 
+  if (runMode === 'yesterday') return renderYesterday()
   const rows=MONITORING_GROUPS.map(g=>({id:g.id,name:g.name,title:g.description}))
   const body = $('status-table').querySelector('tbody')
   const fragment = document.createDocumentFragment()
@@ -1005,6 +1007,114 @@ function updateManagementAndDashboard() {
   if ($('last-report')) $('last-report').textContent = `Last update ${lastStamp ? fmtTime(lastStamp) : '—'} IST`
 }
 
+// ---------------------------------------------------------------- yesterday (public daily records)
+// Actual running from pjay-in/indian-railways-delays (NTES-derived, CC BY 4.0), built daily by
+// build_yesterday.py into actuals/<date>.json. Each train is banded at its last halt on a board.
+let runMode = 'now', yesterdayIndex = null, yesterdayReport = null, yesterdayList = null, yesterdayPick = null
+const fmtMin = v => Number.isFinite(v) ? (v > 0 ? '+' + v : String(v)) : '—'
+async function loadYesterday(date) {
+  try {
+    if (!yesterdayIndex) {
+      const res = await fetch('actuals/index.json', { cache: 'no-store' })
+      if (!res.ok) throw Error('index ' + res.status)
+      yesterdayIndex = (await res.json()).dates || []
+      const sel = $('run-date')
+      sel.replaceChildren(...[...yesterdayIndex].reverse().map(d =>
+        new Option(fmtDate(Date.parse(d.date + 'T12:00:00+05:30')) + (d.provisional ? ' · provisional' : ''), d.date)))
+      sel.hidden = !yesterdayIndex.length
+    }
+    date ||= yesterdayIndex.at(-1)?.date
+    if (!date) throw Error('no dates')
+    $('run-date').value = date
+    yesterdayReport = null; yesterdayList = null; yesterdayPick = null
+    updateManagementAndDashboard()
+    const res = await fetch('actuals/' + date + '.json', { cache: 'no-store' })
+    if (!res.ok) throw Error('report ' + res.status)
+    const report = await res.json()
+    if (report?.meta?.date !== date) throw Error('date mismatch')
+    yesterdayReport = report
+    yesterdayList = yesterdayEntries(report)
+  } catch {
+    yesterdayReport = { failed: true }
+  }
+  updateManagementAndDashboard()
+}
+function setRunMode(mode) {
+  runMode = mode
+  for (const b of document.querySelectorAll('#run-mode [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode))
+  $('run-date').hidden = mode !== 'yesterday' || !yesterdayIndex?.length
+  $('yesterday-list').hidden = mode !== 'yesterday'
+  if (mode === 'yesterday' && !yesterdayReport) loadYesterday()
+  else updateManagementAndDashboard()
+}
+function renderYesterday() {
+  const body = $('status-table').querySelector('tbody')
+  const filters = { direction: $('direction').value, group: $('category').value }
+  let html
+  if (!yesterdayReport || yesterdayReport.failed || !yesterdayList) {
+    const msg = yesterdayReport?.failed ? 'Daily records could not be loaded.' : 'Loading daily records…'
+    html = `<tr><td colspan="7">${msg}</td></tr>`
+    $('coverage').textContent = 'Yesterday –'; $('right-percent').textContent = 'RT% –'
+    $('last-report').textContent = ''; $('unassigned').textContent = ''
+    $('yesterday-list').replaceChildren()
+  } else {
+    const t = yesterdayTable(yesterdayList, filters)
+    const cells = (id, c) => [['', c.total], ['right', c.right], ['late-10', c['late-10']], ['late-30', c['late-30']], ['late-31', c['late-31']], ['no-report', c['no-report']]]
+      .map(([status, v]) => `<td><button class="status-count ${{right:'right','late-10':'late10','late-30':'late30','late-31':'late31','no-report':'grey'}[status] || ''}" data-yboard="${esc(id)}" data-ystatus="${status}">${v}</button></td>`).join('')
+    html = t.boards.map(b => `<tr><td><button class="status-section" data-yboard="${esc(b.id)}" data-ystatus="" title="${esc(b.title)}">${esc(b.name)}</button></td>${cells(b.id, b)}</tr>`).join('') +
+      `<tr class="division-total"><td><button class="status-count" data-yboard="" data-ystatus="" title="Each train once, at its last halt in the division">DIVISION</button></td>${cells('', t.division)}</tr>`
+    const m = yesterdayReport.meta, d = t.division
+    const valid = d.total - d['no-report']
+    $('coverage').textContent = `${fmtDate(Date.parse(m.date + 'T12:00:00+05:30'))} · ${m.provisional ? 'provisional' : 'final'}`
+    $('right-percent').textContent = `Division RT% ${valid ? (100 * d.right / valid).toFixed(1) + '%' : '—'} (${d.right}/${valid})`
+    $('last-report').textContent = 'Actuals: pjay-in daily records (NTES-derived, CC BY 4.0)'
+    $('unassigned').textContent = m.provisional ? 'Trains still running are added as later files arrive' : ''
+    renderYesterdayList(filters)
+  }
+  if (body.innerHTML !== html) body.innerHTML = html
+}
+function renderYesterdayList(filters) {
+  const box = $('yesterday-list')
+  if (!yesterdayPick) { box.replaceChildren(); return }
+  const { board, status } = yesterdayPick
+  const rows = yesterdayTrains(yesterdayList, board, status, filters)
+  const boardName = board ? MONITORING_GROUPS.find(g => g.id === board)?.name : 'Division'
+  const bandName = { right: 'right time', 'late-10': '1–10 min late', 'late-30': '11–30 min late', 'late-31': 'over 30 min late', 'no-report': 'no report' }[status] || 'all'
+  const head = document.createElement('p')
+  head.className = 'y-head'
+  head.textContent = `${boardName} · ${bandName} · ${rows.length} train${rows.length === 1 ? '' : 's'}`
+  const table = document.createElement('table')
+  table.className = 'y-table'
+  table.innerHTML = '<thead><tr><th>Train</th><th>Dir</th><th title="First halt on the board and delay there">In</th><th title="Last halt on the board and delay there">Out</th><th title="Change in delay on the board; plus is time lost">±</th></tr></thead>'
+  const tb = document.createElement('tbody')
+  for (const e of rows.slice(0, 60)) {
+    const tr = document.createElement('tr')
+    const cell = (text, cls, title) => { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; if (title) td.title = title; tr.append(td) }
+    cell(e.n, 'y-' + e.group, e.name + ' · ' + e.cat)
+    cell(e.direction === 'UNASSIGNED' ? '–' : e.direction === 'DOWN' ? 'DN' : 'UP')
+    cell(`${e.entry} ${fmtMin(e.entryDelay)}`)
+    cell(`${e.exit} ${fmtMin(e.exitDelay)}`)
+    cell(fmtMin(e.change), Number.isFinite(e.change) && e.change > 0 ? 'y-lost' : Number.isFinite(e.change) && e.change < 0 ? 'y-made' : '')
+    tb.append(tr)
+  }
+  table.append(tb)
+  const parts = [head, table]
+  if (rows.length > 60) { const more = document.createElement('p'); more.className = 'y-head'; more.textContent = `Showing 60 of ${rows.length}, most delayed first.`; parts.push(more) }
+  box.replaceChildren(...parts)
+}
+function bindYesterday() {
+  if (!STATIC) return
+  $('run-mode').hidden = false
+  $('run-mode').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setRunMode(b.dataset.mode) })
+  $('run-date').onchange = () => loadYesterday($('run-date').value)
+  $('status-table').addEventListener('click', e => {
+    const b = e.target.closest('[data-yboard]')
+    if (!b || runMode !== 'yesterday') return
+    yesterdayPick = { board: b.dataset.yboard, status: b.dataset.ystatus }
+    updateManagementAndDashboard()
+  })
+}
+
 async function init() {
   const res = await fetch(STATIC ? 'snapshot.json' : '/api/snapshot', { cache: 'no-store' })
   if (!res.ok) throw Error('snapshot')
@@ -1019,7 +1129,7 @@ async function init() {
   for(const [key,[,name]] of Object.entries(classes)) if(categories.has(key)) $('category').add(new Option(name,key))
   if (localStorage.getItem('brc-sidebar-collapsed') === '1') toggleSidebar(true)
   if (localStorage.getItem('brc-dashboard-collapsed') === '1') toggleDashboard(true)
-  bindControls(); legend(); drawStatic(); health()
+  bindControls(); bindYesterday(); legend(); drawStatic(); health()
   window.addEventListener('hashchange',followRecord)
   if (!followRecord() && VIEW.get('view')==='boards'){
     $('su-cycle').checked=true
