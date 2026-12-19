@@ -24,7 +24,7 @@ DB = DATA / "brc.sqlite"
 STARTED = time.time()
 FILES = {"/": (SOURCE / "app.html", "text/html"), "/demo": (SOURCE / "index.html", "text/html"), "/review": (DATA / "review.html", "text/html")}
 for name, mime in [("app.css", "text/css"), ("app.js", "text/javascript"), ("sim.js", "text/javascript"), ("live.js", "text/javascript"),
-                   ("live-manager.js", "text/javascript"), ("network-config.js", "text/javascript"), ("yesterday.js", "text/javascript"), ("board-loss.js", "text/javascript"),
+                   ("live-manager.js", "text/javascript"), ("network-config.js", "text/javascript"), ("yesterday.js", "text/javascript"), ("board-loss.js", "text/javascript"), ("daily-report.js", "text/javascript"),
                    ("exit-distances.json", "application/json"), ("board-distances.json", "application/json"), ("style.css", "text/css"),
                    ("motion.mjs", "text/javascript"), ("app.mjs", "text/javascript")]:
     FILES["/" + name] = SOURCE / name, mime
