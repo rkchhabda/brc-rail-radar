@@ -9,7 +9,7 @@
 
 ### Local automatic refresh on Windows
 
-In a compatible Edge or Chrome desktop session choose **Local file** in Supervisor view. Select one authorised local JSON file. The supervisor reads it immediately and every 30 seconds while the dialog is open in current time. Select **Disconnect file** to return to manual checks. The file stays local. Switching back to the map uses the ordinary on-demand source. The local file is not available on the public site. The app does not include an ICMS connector or generate reports.
+In a compatible Edge or Chrome desktop session choose **Local file** in Supervisor view. Select one authorised local JSON file or a [movement CSV](MOVEMENT_CSV.md). Use **CSV template** for the scheduled events of the displayed date. The supervisor reads it immediately and every 30 seconds while the dialog is open in current time. Select **Disconnect file** to return to manual checks. The file stays local. Switching back to the map uses the ordinary on-demand source. The local file is not available on the public site. The app does not include an ICMS connector or generate reports.
 
 Supply a complete replacement snapshot with a top-level `trains` array. Each record must identify a unique train number (five-character string), origin date in IST, variant (default TR for this public bundle), update time including offset and a non-empty ordered station list. Use epoch milliseconds for timetable and observed times. Omit actual times for unobserved events. Never supply forecasts as actuals. The example below illustrates the format only.
 

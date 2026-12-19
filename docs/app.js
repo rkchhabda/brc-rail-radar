@@ -1,6 +1,6 @@
 import { DAY, IST_OFFSET, istParts, hms, activeRuns, measure, along, stationBoard, weekday, legState, durationMatch, performanceSummary, checkedDistances, performanceFor, averageKmh } from './sim.js?v=super1'
 import { reportKey, PROVIDER, hubs, delayHistory, stationLookup, boardReading, isoDate, classifyDelay } from './live.js?v=super1'
-import { LiveDataManager, boardRT, nextCheck, ScheduleChanges, localReports } from './live-manager.js?v=monitor1'
+import { LiveDataManager, boardRT, nextCheck, ScheduleChanges, localReports, movementTemplate, movementCSV } from './live-manager.js?v=csv15'
 import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, itinerary, lineType, runningInfo, classes, trainClass } from './network-config.js?v=lines1'
 
 const $ = id => document.getElementById(id)
@@ -1261,6 +1261,33 @@ function composition(n,day) {
 const changes=new ScheduleChanges()
 const attempts=new Map()
 let feed=null, local=new Map(), feedStatus='', reading=false, cooldown=0
+const template=document.createElement('button')
+template.textContent='CSV template'
+template.title='Scheduled events for the displayed IST date. Fill only actual_ist.'
+const issues=document.createElement('details')
+issues.hidden=true
+if(!STATIC){
+  $('su-feed').after(template)
+  $('su-monitor').after(issues)
+}
+template.onclick=()=>{
+  const {day}=istParts(simNow())
+  const url=URL.createObjectURL(new Blob([movementTemplate(legs,day)],{type:'text/csv;charset=utf-8'}))
+  const link=document.createElement('a')
+  link.href=url
+  link.download='BRC-movements-'+isoDate(day)+'.csv'
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(url),5000)
+}
+function fileIssues(lines=[]){
+  issues.hidden=!lines.length
+  const summary=document.createElement('summary')
+  summary.textContent=lines.length+' rejected rows · show first 20'
+  const detail=document.createElement('div')
+  detail.style.cssText='max-height:6em;overflow:auto;white-space:pre-line'
+  detail.textContent=lines.slice(0,20).join('\n')
+  issues.replaceChildren(summary,detail)
+}
 async function refreshFile(){
   if(!feed||reading||!live||!$('supervisor').open) return
   const source=feed
@@ -1270,10 +1297,23 @@ async function refreshFile(){
     if(file.size>5000000) throw Error('File too large')
     const text=await file.text()
     if(source!==feed) return
-    local=localReports(JSON.parse(text),Date.now())
-    feedStatus='Local · '+local.size+' reports · read '+fmtTime(Date.now())
-  }catch{
-    if(source===feed){local.clear();feedStatus='Local file unavailable or invalid · retry in 30s'}
+    if(/\.csv$/i.test(file.name)){
+      const {reports,accepted,blank,rejected}=movementCSV(text,legs)
+      local=reports
+      fileIssues(rejected)
+      feedStatus='CSV · '+accepted+' events · '+blank+' blank · '+rejected.length+' rejected · '+fmtTime(Date.now())
+    }else{
+      local=localReports(JSON.parse(text),Date.now())
+      fileIssues()
+      feedStatus='Local · '+local.size+' reports · read '+fmtTime(Date.now())
+    }
+  }catch(error){
+    if(source===feed){
+      local.clear()
+      fileIssues()
+      const reason=error.message==='Use the CSV template headings'?error.message:'Local file unavailable or invalid'
+      feedStatus=reason+' · retry in 30s'
+    }
   }finally{
     reading=false
     renderSupervisor()
@@ -1282,13 +1322,13 @@ async function refreshFile(){
 $('su-feed').hidden=STATIC||!window.showOpenFilePicker
 $('su-feed').onclick=async()=>{
   if(feed){
-    feed=null;local.clear();feedStatus=''
+    feed=null;local.clear();feedStatus='';fileIssues()
     $('su-feed').textContent='Local file'
     renderSupervisor()
     return
   }
   try{
-    const files=await window.showOpenFilePicker({multiple:false,types:[{description:'Local reports',accept:{'application/json':['.json']}}]})
+    const files=await window.showOpenFilePicker({multiple:false,types:[{description:'Local reports',accept:{'application/json':['.json'],'text/csv':['.csv']}}]})
     feed=files[0]
     $('su-feed').textContent='Disconnect file'
     await refreshFile()

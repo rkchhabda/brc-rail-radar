@@ -4,6 +4,8 @@ What the program does now, what comes next, and how other railway data will be a
 
 ## Where things stand (December 2026)
 
+**Desktop CSV staging · 1.5.0** — [Template and validation](MOVEMENT_CSV.md). Export scheduled events by IST date and associate local actuals with unique dated services. Awaiting a redacted ICMS sample for native mapping and field comparison. No direct ICMS connection.
+
 **Navigation and display · 1.4.0** — [QA findings and regression coverage](QA_1.4.md). Cross-board navigation, direct record links, responsive panels, compact train rows and reduced-motion styling.
 
 **Monitoring · 1.3.0** — Priority checks, sampled board RT, interval recovery and losses, scheduled list changes, browser connectivity and optional Windows file refresh. The simulated day passed. Pending work includes a real 24-hour test and an authorised data source for unattended reports. See [input format and field trial](SUPERVISOR.md).
