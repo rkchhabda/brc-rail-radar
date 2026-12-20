@@ -209,8 +209,10 @@ function drawStatic() {
   highlight()
 }
 let fitted = false
+let perfOpen = false
+document.addEventListener('toggle', e => { if (e.target.matches?.('#info details.perf')) perfOpen = e.target.open }, true)
 function mapWidth() {
-  return Math.max(120, W - $('right-panel').offsetWidth - 20)
+  return Math.max(120, W - 20)
 }
 function fit() {
   const pts = [...pins.keys()].map(stationXY).filter(Boolean)
@@ -553,9 +555,11 @@ function trainTimingComparison(n) {
     const stale = report?.old ? ' stale' : ''
     const latest = report?.latest?.code === r.code ? ' latest' : ''
     const ahead = est && estCodes.has(r.code)
+    const run = runs.get(n), onLeg = run && (r.code === run.leg[1] || r.code === run.leg[2]) ? ' now' : ''
+    const pass = r.kind === 'pass' ? ' pass' : ''
     const arrCell = arrActual !== undefined ? [formatActual(arrActual), diff(arrActual, r.arr)] : ahead && r.arr != null ? [formatEst(est.add(r.arr)), estDiff(r.arr)] : ['—', '—']
     const depCell = depActual !== undefined ? [formatActual(depActual), diff(depActual, r.dep)] : ahead && r.dep != null ? [formatEst(est.add(r.dep)), estDiff(r.dep)] : ['—', '—']
-    return `<tr class="${stale}${latest}${ahead && arrActual === undefined && depActual === undefined ? ' est' : ''}"><td>${esc(r.code)}</td><td>${formatScheduled(r.arr)}</td><td>${arrCell[0]}</td><td>${arrCell[1]}</td><td>${formatScheduled(r.dep)}</td><td>${depCell[0]}</td><td>${depCell[1]}</td></tr>`
+    return `<tr class="${stale}${latest}${onLeg}${pass}${ahead && arrActual === undefined && depActual === undefined ? ' est' : ''}"><td><a href="#station=${encodeURIComponent(r.code)}" data-st="${esc(r.code)}">${esc(r.code)}</a></td><td>${formatScheduled(r.arr)}</td><td>${arrCell[0]}</td><td>${arrCell[1]}</td><td>${formatScheduled(r.dep)}</td><td>${depCell[0]}</td><td>${depCell[1]}</td></tr>`
   })
   if (!rows.length) return '<p class="hint">No available station comparison.</p>'
   return `<table class="timing-table"><tr><th>Station</th><th>TT Arr</th><th>Act Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Δ</th></tr>${rows.join('')}</table>${est ? `<p class="hint">~ = timetable time + running delay (${est.delay >= 0 ? '+' : ''}${est.delay} min${est.atNext ? ', near ' + esc(report.latest.code) + ', next timetabled halt ' + esc(est.rows[est.from].code) : ' near ' + esc(report.latest.code)}, ${esc(report.source || 'live report')} ${fmtTime(report.stamp).slice(0, 5)}). An estimate, not a reported time.</p>` : ''}${report ? '' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
@@ -655,7 +659,6 @@ function drawReported() {
 
 function renderInfo() {
   if (infoHold) return
-  if (!selTrain) $('timing-content').textContent = 'Select a train.'
   const box = $('info')
   if (selTrain) {
     const n = selTrain, t = data.trains[n] || {}, r = runs.get(n)
@@ -671,21 +674,11 @@ function renderInfo() {
     const content = `<h2>${esc(n)}</h2><div>${esc(t.name || t.wtt_title || '')}</div>
       <p><span class="tag" style="background:${colorOf(t.category)};color:#08131b">${esc(t.category || 'Category n/a')}</span>
       ${srcs.has(0) ? '<span class="tag wtt">Public timetable</span>' : ''}${srcs.has(1) ? '<span class="tag fb">Public timetable fallback</span>' : ''}</p>
-      <dl><dt>Status</dt><dd>${esc(status)}</dd>
-      ${r ? `<dt>Boards</dt><dd>${groupText(routeInfo(r.leg).groups)}</dd><dt>Track</dt><dd>${lineLabel(runInfo(r.leg))}</dd><dt>Direction</dt><dd>${directionOfLeg(r.leg)==='UNASSIGNED'?'Unassigned':directionOfLeg(r.leg)} · ${esc(r.leg[1])} → ${esc(r.leg[2])} (${esc(r.leg[9])})</dd><dt>Running days</dt><dd>${esc(r.leg[10])} · run day ${DAYS[weekday(r.originDay)]}</dd><dt>Evidence</dt><dd>${esc(r.leg[11])}</dd>` : ''}
-      ${t.wtt_days ? `<dt>Running days</dt><dd>${esc(t.wtt_days)}</dd>` : ''}${t.load ? `<dt>Load</dt><dd>${esc(t.load)}</dd>` : ''}
-      <dt>Listed composition</dt><dd>${esc(composition(n,liveEntry(n).day))}</dd>
-      ${t.speed ? `<dt>Max speed</dt><dd>${esc(t.speed)}</dd>` : ''}${t.category_source ? `<dt>Category from</dt><dd>${esc(t.category_source)}</dd>` : ''}</dl>
-      <h3>Scheduled timing points in view</h3>
-      <table><tr><th>Station</th><th>Arr</th><th>Dep</th><th></th></tr>${rows.map(x => `<tr class="${x.kind === 'pass' ? 'pass' : ''} ${r && (x.code === r.leg[1] || x.code === r.leg[2]) ? 'now' : ''}">
-      <td><a href="#station=${encodeURIComponent(x.code)}" data-st="${esc(x.code)}">${esc(x.code)}</a></td><td>${x.arr != null ? hms(x.arr) : ''}</td><td>${x.dep != null ? hms(x.dep) : ''}</td><td>${x.kind === 'pass' ? 'pass' : x.kind === 'halt' ? 'halt' : ''}${x.src ? ' · TR' : ''}</td></tr>`).join('')}</table>
+      <h3>Timing</h3>
+      ${trainTimingComparison(n)}
       ${liveSection(n, rows)}
-      <p class="hint">Map positions are scheduled only. Unmatched timetable timing rows are omitted; legs are drawn only over mapped, connected track.</p>`
+      ${live && selectedDays.has(n) && selectedDays.get(n) !== suggestedRunDay(n).day ? '' : `<details class="perf"${perfOpen ? ' open' : ''}><summary>Section speed</summary>${performancePanel(n)}</details>`}`
     if (box._content !== content) { box.innerHTML = content; box._content = content }
-    const timing = $('timing-content')
-    const otherDate = live && selectedDays.has(n) && selectedDays.get(n) !== suggestedRunDay(n).day
-    const html = `<h3>${esc(n)} · ${esc(t.name || '')}</h3>${otherDate ? '' : performancePanel(n)}${trainTimingComparison(n)}`
-    if (timing._html !== html || !timing.querySelector('h3')) { timing.innerHTML = html; timing._html = html }
   } else if (selStation) {
     const c = selStation, s = data.stations[c]
     const { day, tod } = istParts(simNow())
@@ -733,7 +726,7 @@ function pickTrain(n) {
   if (selTrain !== n) selectionRevision++
   infoHold = false
   $('refresh-live').textContent = 'Check active train report'
-  $('selected-timing').scrollTop = 0
+  $('selected-sec').open = true
   selTrain = n; selStation = ''; $('trainq').value = n; $('stationq').value = ''
   highlight(); frame(true)
   if (!WALL && document.body.classList.contains('sidebar-collapsed')) toggleSidebar(false)
@@ -744,6 +737,7 @@ function pickStation(c) {
   if (!data.stations[c]) return
   revealSelection(null,c)
   infoHold = false
+  $('selected-sec').open = true
   selStation = c; selTrain = ''; $('stationq').value = c; $('trainq').value = ''
   highlight(); frame(true)
   if (!WALL && document.body.classList.contains('sidebar-collapsed')) toggleSidebar(false)
@@ -760,6 +754,7 @@ function toggleSidebar(force) {
 }
 
 function toggleDashboard(force) {
+  if (!$('right-panel')) return   // the right panel moved into the left sidebar
   const collapsed = typeof force === 'boolean' ? force : !$('right-panel').classList.contains('collapsed')
   $('right-panel').classList.toggle('collapsed', collapsed)
   $('right-panel-toggle').textContent = collapsed ? '◂' : '▸'
@@ -873,7 +868,7 @@ function bindControls() {
       const select = $('colour-mode'), values = ['category', 'punctuality', 'direction', 'availability']
       select.value = values[(values.indexOf(select.value) + 1) % values.length]
       legend()
-    } else if (e.key === 'Escape') { $('nav-message').textContent=''; selectionRevision++; selTrain = selStation = ''; $('stationq').value = $('trainq').value = ''; $('info')._content = null; $('timing-content').textContent = 'Select a train.'; highlight(); $('info').innerHTML = '<p class="hint">Select a train or station on the map, or search above.</p>' }
+    } else if (e.key === 'Escape') { $('nav-message').textContent=''; selectionRevision++; selTrain = selStation = ''; $('stationq').value = $('trainq').value = ''; $('info')._content = null; highlight(); $('info').innerHTML = '<p class="hint">Select a train or station on the map, or search above.</p>' }
   })
   const info = $('info')
   $('refresh-live').textContent = 'Check active train report'
@@ -922,8 +917,10 @@ function legend() {
     `<span><i class="fb"></i>TrainRadar fallback</span><span><i style="background:#555;border:2px solid #fff"></i>Halted</span><span>▶ direction of travel</span>`
 }
 
+// Legs beyond the GER boundary (towards Ahmedabad) are drawn for context but never counted.
+const outsideLeg = l => { const o = data?.meta?.outside; return !!o && (o.includes(l[1]) || o.includes(l[2])) }
 function activeTrainNumbers() {
-  return new Set([...runs.keys()])
+  return new Set([...runs].filter(([, r]) => !outsideLeg(r.leg)).map(([n]) => n))
 }
 
 function ageReport(report) {
@@ -1010,7 +1007,7 @@ function reportStatus(number) {
 }
 
 function sectionTrainLegs(section) {
-  if (section === '__division') return [...runs.values()].map(r => r.leg)
+  if (section === '__division') return [...runs.values()].map(r => r.leg).filter(l => !outsideLeg(l))
   if (section === '__main_lines') return [...runs.values()].map(r => r.leg).filter(l => MAIN_SECTIONS.includes(l[9]))
   if (section === '__branch_lines') return [...runs.values()].map(r => r.leg).filter(l => l[9] === 'Branch lines')
   const group = MONITORING_GROUPS.find(g => g.id === section)
@@ -2239,6 +2236,7 @@ function renderSupervisor(){
   const membership=new Map(), candidates=[]
   suEntries.clear()
   for(const l of legs){
+    if(outsideLeg(l)) continue
     const run=legState(l,day,tod)
     if(!run) continue
     const n=l[0], cls=trainClass(data.trains[n])

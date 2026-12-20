@@ -15,13 +15,37 @@ UPSTREAM = Path(os.environ.get("BRC_TRAINRADAR", ROOT.parent / "public-trainrada
 FILES = ("app.css", "app.js", "sim.js", "live.js", "live-manager.js", "network-config.js", "yesterday.js", "board-loss.js", "daily-report.js", "trend.js", "pf-chart.js", "station.js", "live-monitor.js", "exit-distances.json", "board-distances.json")
 KEEP = ("actuals",)  # published daily by build_yesterday.py; kept across site rebuilds
 
+# Stations TrainRadar files under other divisions that the map still needs (see build_public_snapshot).
+BOUNDARY_STATIONS = {"ST", "KBRV", "BJD", "GER"}   # ST and GER are the ST and GER board boundaries
+OUTSIDE = {"VTA", "MAN", "ADI"}                     # beyond GER, towards Ahmedabad: display only
+SPLIT_AT = "GER"
+
+
 def build_public_snapshot():
     rev, network, rails = load_upstream(UPSTREAM)
     stations, services = network["stations"], {s[0]: s for s in network["trains"]}
     geo = Geometry(stations, rails)
     inside = {c for c, v in stations.items() if BBOX[0] < v[0] < BBOX[2] and BBOX[1] < v[1] < BBOX[3]}
     division = {c for c in inside if len(stations[c]) > 4 and stations[c][4] == "BRC"}
+    # Main line to the board boundaries (ST south, GER north), plus Ahmedabad beyond GER for context only:
+    # legs touching OUTSIDE are drawn but never counted (meta.outside).
+    division |= {c for c in BOUNDARY_STATIONS | OUTSIDE if c in stations}
     legs, skipped = [], collections.Counter()
+
+    def add(num, svc, a, b, start, end, dwell, kind):
+        key = geo.route(a, b)
+        if not key:
+            skipped["no_connected_track"] += 1
+            return False
+        kmh = geo.paths[key]["km"] / ((end - start) / 3600)
+        if kmh > 180:
+            skipped["implausible_speed"] += 1
+            return False
+        legs.append([num, a, b, start, end, min(dwell, 3600), svc[3], 1, key,
+                     corridor(stations, a, b), "Public TrainRadar calendar",
+                     f"Public TrainRadar {rev[:10]}", kind, "TR"])
+        return True
+
     for num, svc in services.items():
         stops = svc[4]
         for u, v in zip(stops, stops[1:]):
@@ -34,18 +58,20 @@ def build_public_snapshot():
             if not (0 < end - start <= 14400):
                 skipped["bad_running_time"] += 1
                 continue
-            key = geo.route(u[0], v[0])
-            if not key:
-                skipped["no_connected_track"] += 1
-                continue
-            kmh = geo.paths[key]["km"] / ((end - start) / 3600)
-            if kmh > 180:
-                skipped["implausible_speed"] += 1
-                continue
             dwell = max(0, (v[2] - v[1]) * 60) if v[2] is not None else 0
-            legs.append([num, u[0], v[0], start, end, min(dwell, 3600), svc[3], 1, key,
-                         corridor(stations, u[0], v[0]), "Public TrainRadar calendar",
-                         f"Public TrainRadar {rev[:10]}", "halt" if dwell else "stop", "TR"])
+            kind = "halt" if dwell else "stop"
+            # A non-stop leg across the GER boundary is split there by track km, so the part
+            # inside the division is counted on the GER board and the rest is display only.
+            if (u[0] in OUTSIDE) != (v[0] in OUTSIDE) and SPLIT_AT not in (u[0], v[0]):
+                k1, k2 = geo.route(u[0], SPLIT_AT), geo.route(SPLIT_AT, v[0])
+                if k1 and k2:
+                    km1, km2 = geo.paths[k1]["km"], geo.paths[k2]["km"]
+                    mid = start + round((end - start) * km1 / (km1 + km2))
+                    if start < mid < end and add(num, svc, u[0], SPLIT_AT, start, mid, 0, "pass"):
+                        add(num, svc, SPLIT_AT, v[0], mid, end, dwell, kind)
+                        skipped["split_at_" + SPLIT_AT] += 1
+                        continue
+            add(num, svc, u[0], v[0], start, end, dwell, kind)
     used = sorted({c for l in legs for c in (l[1], l[2])})
     used_set = set(used)
     trains = {}
@@ -61,6 +87,7 @@ def build_public_snapshot():
     return {"meta": {"format": "brc-rail-radar-snapshot/1", "mode": "open",
                      "built_at": dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).isoformat(timespec="seconds"),
                      "edition": "Public open timetable · Vadodara Division",
+                     "outside": sorted(OUTSIDE & set(used)),
                      "upstream": rev,
                      "counts": {"trains": len(trains), "stations": len(used), "legs": len(legs),
                                 "sections": len(keys), "skipped": dict(skipped)},

@@ -35,7 +35,9 @@ test('local observations must be dated, unique and separate from predictions',()
   for(const extra of [{start_date:'2026-02-30'},{eta:true},{train_number:9125},{lastUpdateIsoDate:'garbage'},{days_schedule:[{station_code:'VS',eta:true}]}]) assert.throws(()=>read({...t,...extra}))
 })
 test('simulated full day across IST midnight, no API, bounded schedule history',()=>{
-  const {legs}=JSON.parse(readFileSync(new URL('./docs/snapshot.json',import.meta.url)))
+  const {legs:all,meta}=JSON.parse(readFileSync(new URL('./docs/snapshot.json',import.meta.url)))
+  // Legs beyond GER towards Ahmedabad are display only (meta.outside) and belong to no board.
+  const legs=all.filter(l=>!meta.outside?.some(c=>c===l[1]||c===l[2]))
   const log=new ScheduleChanges()
   let ins=0,outs=0
   for(let minute=0;minute<=1440;minute++){

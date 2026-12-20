@@ -66,13 +66,15 @@ routes.set('PRTN/BH',{direction:'UP',groups:['group-4','group-2','group-1']})
 for(const [a,b,first,second] of [
   ['ANND','CYI','group-3','group-2'],
   ['ND','CYI','group-3','group-2'],
-  ['ND','GDA','group-3','group-4']
+  ['GER','CYI','group-3','group-2'],
+  ['ND','GDA','group-3','group-4'],
+  ['GER','GDA','group-3','group-4']
 ]){
   routes.set(a+'/'+b,{direction:'UNASSIGNED',groups:[first,second]})
   routes.set(b+'/'+a,{direction:'UNASSIGNED',groups:[second,first]})
 }
 
-for(const [a,via,b] of [['BRC','VS','PRTN'],['BH','VS','PRTN'],['ANND','BJW','CYI'],['ND','BJW','CYI'],['ND','ANND','GDA']]){
+for(const [a,via,b] of [['BRC','VS','PRTN'],['BH','VS','PRTN'],['ANND','BJW','CYI'],['ND','BJW','CYI'],['GER','BJW','CYI'],['ND','ANND','GDA'],['GER','ANND','GDA']]){
   const codes=itineraries.get(a+'/'+via).concat(itineraries.get(via+'/'+b).slice(1))
   itineraries.set(a+'/'+b,codes)
   itineraries.set(b+'/'+a,[...codes].reverse())

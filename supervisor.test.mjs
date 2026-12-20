@@ -49,8 +49,11 @@ test('cross-direction service keeps board sequence without a single UP or DOWN f
 })
 test('every public leg has a board and no duplicate board membership',()=>{
   const snapshot=JSON.parse(readFileSync(new URL('./docs/snapshot.json',import.meta.url)))
+  const outside=new Set(snapshot.meta.outside||[])
+  assert.deepEqual([...outside].sort(),['ADI','MAN','VTA'])
   for(const leg of snapshot.legs){
     const info=routeInfo(leg)
+    if(outside.has(leg[1])||outside.has(leg[2])){ assert.equal(info.groups.length,0,leg[8]); continue }
     assert.ok(info.groups.length,leg[8])
     assert.equal(info.groups.length,new Set(info.groups).size)
     assert.deepEqual(route(leg[2],leg[1]).groups,[...info.groups].reverse())

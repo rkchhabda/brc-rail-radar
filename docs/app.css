@@ -539,3 +539,28 @@ body.page-mode>:not(.page-view):not(script){display:none!important}
 .live-refresh-state{font-size:.78rem;opacity:.85;margin:0 .5rem}
 .live-refresh-state.old{color:#fbbf24}
 .timing-table tr.est td{font-style:italic;opacity:.85}
+/* clean layout: one collapsible left panel, map full width */
+nav#side{width:400px}
+@media (max-width:1300px){nav#side{width:340px}}
+#side .side-sec{border-bottom:1px solid #22394a;padding:.15rem 0 .45rem}
+#side .side-sec>summary{cursor:pointer;list-style:none;font-size:.78rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#9fd8cb;padding:.45rem 0 .35rem;display:flex;align-items:center;gap:.4rem}
+#side .side-sec>summary::-webkit-details-marker{display:none}
+#side .side-sec>summary::before{content:'▸';display:inline-block;transition:transform .15s;color:#6f8ea0}
+#side .side-sec[open]>summary::before{transform:rotate(90deg)}
+#side .side-sec:first-of-type>summary{padding-right:1.8rem}
+#side #running-panel{font-size:.82rem}
+#side #run-mode{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;margin-bottom:.4rem}
+#side #run-mode[hidden]{display:none}
+#side #status-table{font-size:.8rem}
+#side #status-table th,#side #status-table td{padding:.26rem .15rem}
+#side .coverage-line,#side .coverage-meta{display:flex;justify-content:space-between;gap:.5rem;font-size:.74rem;color:#a9bdc8;margin-top:.25rem}
+#board-loss{display:none!important}
+#side #legend{position:static;display:grid;grid-template-columns:1fr 1fr;gap:.2rem .5rem;font-size:.78rem;background:none;border:0;padding:0}
+#info .timing-table{font-size:.8rem}
+#info .timing-table th,#info .timing-table td{padding:.2rem .22rem}
+#info .timing-table tr.now td{background:#20463f}
+#info .timing-table tr.latest td{background:#1f4a5a;font-weight:700}
+#info .timing-table tr.pass td{color:#a9bfcb;font-style:italic}
+#info details.perf{margin-top:.6rem;font-size:.82rem}
+#info details.perf>summary{cursor:pointer;color:#9fd8cb;font-weight:700}
+#side .live-refresh-state{display:block;margin:.15rem 0 0;width:100%}
