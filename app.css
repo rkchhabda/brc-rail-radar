@@ -558,6 +558,9 @@ nav#side{width:400px}
 #side #legend{position:static;display:grid;grid-template-columns:1fr 1fr;gap:.2rem .5rem;font-size:.78rem;background:none;border:0;padding:0}
 #info .timing-table{font-size:.8rem}
 #info .timing-table th,#info .timing-table td{padding:.2rem .22rem}
+#info .timing-table.timing-wide{font-size:.7rem}
+#info .timing-table.timing-wide th,#info .timing-table.timing-wide td{padding:.18rem .13rem;white-space:nowrap}
+#info .timing-table td.exp{color:#9fd8cb;font-style:italic;opacity:.9}
 #info .timing-table tr.now td{background:#20463f}
 #info .timing-table tr.latest td{background:#1f4a5a;font-weight:700}
 #info .timing-table tr.pass td{color:#a9bfcb;font-style:italic}

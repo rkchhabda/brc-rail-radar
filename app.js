@@ -605,12 +605,21 @@ function trainTimingComparison(n) {
     const ahead = est && estCodes.has(r.code)
     const run = runs.get(n), onLeg = run && (r.code === run.leg[1] || r.code === run.leg[2]) ? ' now' : ''
     const pass = r.kind === 'pass' ? ' pass' : ''
-    const arrCell = arrActual !== undefined ? [formatActual(arrActual), r.arr == null && Number.isFinite(actual.delayArr) ? lateHM(actual.delayArr) : diff(arrActual, r.arr)] : ahead && r.arr != null ? [formatEst(est.add(r.arr)), estDiff(r.arr)] : ['—', '—']
-    const depCell = depActual !== undefined ? [formatActual(depActual), r.dep == null && Number.isFinite(actual.delayDep) ? lateHM(actual.delayDep) : diff(depActual, r.dep)] : ahead && r.dep != null ? [formatEst(est.add(r.dep)), estDiff(r.dep)] : ['—', '—']
-    return `<tr class="${stale}${latest}${onLeg}${pass}${ahead && arrActual === undefined && depActual === undefined ? ' est' : ''}"><td><a href="#station=${encodeURIComponent(r.code)}" data-st="${esc(r.code)}">${esc(r.code)}</a></td><td>${formatScheduled(r.arr)}</td><td>${arrCell[0]}</td><td>${arrCell[1]}</td><td>${formatScheduled(r.dep)}</td><td>${depCell[0]}</td><td>${depCell[1]}</td></tr>`
+    const arrAct = arrActual !== undefined ? formatActual(arrActual) : '—'
+    const arrExp = arrActual === undefined && ahead && r.arr != null ? formatEst(est.add(r.arr)) : '—'
+    const arrDelta = arrActual !== undefined ? (r.arr == null && Number.isFinite(actual.delayArr) ? lateHM(actual.delayArr) : diff(arrActual, r.arr)) : ahead && r.arr != null ? estDiff(r.arr) : '—'
+    const depAct = depActual !== undefined ? formatActual(depActual) : '—'
+    const depExp = depActual === undefined && ahead && r.dep != null ? formatEst(est.add(r.dep)) : '—'
+    const depDelta = depActual !== undefined ? (r.dep == null && Number.isFinite(actual.delayDep) ? lateHM(actual.delayDep) : diff(depActual, r.dep)) : ahead && r.dep != null ? estDiff(r.dep) : '—'
+    return `<tr class="${stale}${latest}${onLeg}${pass}${ahead && arrActual === undefined && depActual === undefined ? ' est' : ''}"><td><a href="#station=${encodeURIComponent(r.code)}" data-st="${esc(r.code)}">${esc(r.code)}</a></td><td>${formatScheduled(r.arr)}</td><td>${arrAct}</td><td class="exp">${arrExp}</td><td>${arrDelta}</td><td>${formatScheduled(r.dep)}</td><td>${depAct}</td><td class="exp">${depExp}</td><td>${depDelta}</td></tr>`
   })
   if (!rows.length) return '<p class="hint">No available station comparison.</p>'
-  return `${ntesSummary(report)}<table class="timing-table"><tr><th>Station</th><th>TT Arr</th><th>Act Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Δ</th></tr>${rows.join('')}</table>${est ? `<p class="hint">~ = timetable time + running delay (${est.prev ? `${est.prev.delay >= 0 ? '+' : ''}${est.prev.delay} min at ${esc(est.prev.code)}, moving to ` : ''}${est.delay >= 0 ? '+' : ''}${est.delay} min${est.atNext ? ', near ' + esc(report.latest.code) + ', next timetabled halt ' + esc(est.rows[est.from].code) : (report.provider === 'ntes' ? ' at ' : ' near ') + esc(report.latest.code)}, ${esc(report.source || 'live report')} ${fmtTime(report.stamp).slice(0, 5)}). An estimate, not a reported time.</p>` : ''}${report ? '' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
+  const hasMissingActual = report?.provider === 'ntes' && scheduled.some(r => {
+    const actual = scheduled.filter(v => v.code === r.code).length === 1 ? observed.get(r.code) : null
+    return !actual?.arrObserved && !actual?.depObserved
+  })
+  const ntesNote = hasMissingActual ? '<p class="hint">Act shows reported actuals only (NTES polls BRC, ANND, BH, GDA, PRTN, EKNR, ST, ADI). For intermediate halts not yet reported, click <b>Check live report</b> below.</p>' : ''
+  return `${ntesSummary(report)}<table class="timing-table timing-wide"><tr><th>Stn</th><th>TT Arr</th><th>Act Arr</th><th>Exp Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Exp Dep</th><th>Δ</th></tr>${rows.join('')}</table>${est ? `<p class="hint">Exp (~) = timetable time + running delay (${est.prev ? `${est.prev.delay >= 0 ? '+' : ''}${est.prev.delay} min at ${esc(est.prev.code)}, moving to ` : ''}${est.delay >= 0 ? '+' : ''}${est.delay} min${est.atNext ? ', near ' + esc(report.latest.code) + ', next timetabled halt ' + esc(est.rows[est.from].code) : (report.provider === 'ntes' ? ' at ' : ' near ') + esc(report.latest.code)}, ${esc(report.source || 'live report')} ${fmtTime(report.stamp).slice(0, 5)}). Not an actual time.</p>` : ''}${ntesNote}${report ? '' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
 }
 
 // ---------------------------------------------------------------- live reports (click only)
@@ -1078,8 +1087,9 @@ async function pollNtes() {
   ntesPoll.running = true; ntesPoll.at = Date.now(); ntesPoll.next = Date.now() + POLL_MS
   try { ntes.add(await fetchTrains(NTES_API), data.trains); ntesPoll.next = nextNtesRead(ntes.sync) }
   catch (err) { ntes.error = err?.message || 'unavailable' } // keep the last delays; they age out by themselves
-  // Stations each train has already passed today; same cycle, so one more request per 2 min.
-  try { if (!ntes.error) ntes.addLog(await fetchDayLog(NTES_API), data.trains) } catch { /* keep the last log */ }
+  // Stations each train has already passed today; same cycle, fetched independently so a transient
+  // /api/trains error never drops already-logged actuals.
+  try { ntes.addLog(await fetchDayLog(NTES_API), data.trains) } catch { /* keep the last log */ }
   finally { ntesPoll.running = false; recordTrail(); renderInterchange() }
   health(); frame(true)
 }
