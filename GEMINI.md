@@ -29,6 +29,7 @@ Plan and decisions: "BRC Division punctuality monitoring plan" (Claude Doc kept 
   ODbL). Keep the credit in docs/DATA-LICENCE.txt.
 - Never present an estimate as an actual. NR is never counted as right time.
 - Loko live data only on a person's click (Loko's terms: "use the API when a person is doing something"; no repeated or automated calls). "Refresh live" reads the live map once and the six station feeds in live-monitor.js per press, 3.5 s apart, at most once a minute. No timers or auto-refresh that call Loko unless Loko gives written partner approval (https://loko.devh.in/contact); record it in DECISIONS first.
+- NTES delays (ntes-live.js) come from our own backend and are read automatically every 90 s, on the public site only. This is not Loko, so the click-only rule above does not apply. The Windows program must not call it. "Expected" trains have a delay but no reported position: label their times and positions as estimates.
 - No caution-order or level-crossing data in the repo or the app.
 - Never commit .xlsx, .pdf, .sqlite or anything from the parent folder.
 - ICMS exports (platform occupation charts in "PF OCCUPATION", anything headed "ICMS") stay on the PCs. The station view reads them in the browser (pf-chart.js) and keeps them in localStorage only. Never convert them into a file in the repo, a test fixture or docs/; tests use made-up chart lines.
