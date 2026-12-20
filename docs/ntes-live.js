@@ -55,12 +55,13 @@ export function readTrain(t, trains, now = Date.now()) {
   const schDep = dep == null ? null : arr == null ? first : first + ((dep - arr + 1440) % 1440) * MIN
   const actual = (text, sch) => { const m = clock(text); return m == null || sch == null ? null : nearest(m, sch + late) }
   const actArr = actual(t.actualArrival, schArr), actDep = actual(t.actualDeparture, schDep)
+  const expArr = actual(t.expectedArrival, schArr), expDep = actual(t.expectedDeparture, schDep)
   const departed = status === 'Departed' && actDep != null, arrived = (departed || status === 'Arrived') && actArr != null
   if (status !== 'Cancelled' && !departed && !arrived) {
     // Not there yet: usable only with a delay, and only while the expected time is still plausible.
     if (status !== 'Expected' || delay == null || first + late < stamp - OVERDUE_MS) return null
   }
-  return { number, code, status, stamp, schArr, schDep, actArr, actDep, arrived, departed,
+  return { number, code, status, stamp, schArr, schDep, actArr, actDep, expArr, expDep, arrived, departed,
     start: istParts(schDep ?? schArr).day - offset,
     delay: departed ? Math.round((actDep - schDep) / MIN) : delay ?? (arrived ? Math.round((actArr - schArr) / MIN) : null),
     platform: /^[0-9A-Z]{1,3}$/i.test(t.platform ?? '') ? t.platform : null }
@@ -131,13 +132,15 @@ export class NtesLive {
     if (!r || r.start !== day) return null
     const ahead = sch => sch == null || r.delay == null ? undefined : sch + r.delay * MIN
     const row = { code: r.code, stops: true, schArr: r.schArr ?? undefined, schDep: r.schDep ?? undefined,
-      arr: r.arrived ? r.actArr : ahead(r.schArr), dep: r.departed ? r.actDep : ahead(r.schDep),
+      arr: r.arrived ? r.actArr : (r.expArr ?? ahead(r.schArr)), dep: r.departed ? r.actDep : (r.expDep ?? ahead(r.schDep)),
       arrObserved: r.arrived, depObserved: r.departed,
       delayArr: r.arrived ? Math.round((r.actArr - r.schArr) / MIN) : undefined, delayDep: r.departed ? r.delay : undefined,
       platform: r.platform ?? undefined }
+    const expDelay = r.expArr != null && r.schArr != null ? Math.round((r.expArr - r.schArr) / MIN)
+      : r.expDep != null && r.schDep != null ? Math.round((r.expDep - r.schDep) / MIN) : r.delay
     const latest = r.status === 'Cancelled' ? null : r.departed ? { code: r.code, event: 'departed', at: r.actDep, delay: r.delay }
       : r.arrived ? { code: r.code, event: 'arrived', at: r.actArr, delay: r.delay }
-      : { code: r.code, event: 'expected', at: r.stamp, delay: r.delay }
+      : { code: r.code, event: 'expected', at: r.stamp, delay: expDelay }
     // Stations already passed, from the day log (actual times only; the current board's row comes last).
     const passed = this.seen(number, day).filter(v => v.code !== r.code).map(v => ({ code: v.code, stops: true,
       schArr: v.schArr ?? undefined, schDep: v.schDep ?? undefined, arr: v.actArr ?? undefined, dep: v.actDep ?? undefined,

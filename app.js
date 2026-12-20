@@ -9,7 +9,7 @@ import { trainHistory } from './trend.js?v=t1'
 import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS, interchangeRows } from './live-monitor.js?v=lm3'
 import { DelayTrail } from './delay-trail.js?v=d1'
 import { eventsToReport } from './live-day.js?v=ld1'
-import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n2'
+import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n3'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
 
@@ -20,7 +20,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const fmtDate = ms => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).format(ms)
 const fmtTime = ms => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(ms)
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const MAJOR = new Set(['ST', 'BH', 'BRC', 'ANND', 'ADI', 'GDA', 'ND', 'AKV', 'KIM', 'MYG', 'PRTN', 'CPN', 'DHG', 'SNSI', 'ET', 'CTD', 'DBO', 'BJU', 'BVC'])
+const MAJOR = new Set(['ST', 'BH', 'BRC', 'ANND', 'ADI', 'GDA', 'ND', 'AKV', 'KIM', 'MYG', 'PRTN', 'CPN', 'DHG', 'SNSI', 'ET', 'CTD', 'DBO', 'BJU', 'BVC', 'ARPR', 'CBY', 'KTNA', 'TDRD', 'EKNR', 'DGFJ', 'PIO', 'GER', 'MDSA', 'VTL'])
 const colorOf = category => classes[trainClass({category})][0]
 const VIEW = new URLSearchParams(location.search)
 const WALL = VIEW.get('view') === 'wall', SAVER = VIEW.has('saver')
@@ -606,11 +606,19 @@ function trainTimingComparison(n) {
     const run = runs.get(n), onLeg = run && (r.code === run.leg[1] || r.code === run.leg[2]) ? ' now' : ''
     const pass = r.kind === 'pass' ? ' pass' : ''
     const arrAct = arrActual !== undefined ? formatActual(arrActual) : '—'
-    const arrExp = arrActual === undefined && ahead && r.arr != null ? formatEst(est.add(r.arr)) : '—'
-    const arrDelta = arrActual !== undefined ? (r.arr == null && Number.isFinite(actual.delayArr) ? lateHM(actual.delayArr) : diff(arrActual, r.arr)) : ahead && r.arr != null ? estDiff(r.arr) : '—'
+    const arrExp = arrActual === undefined
+      ? (actual?.arr != null ? '~' + formatActual(actual.arr) : ahead && r.arr != null ? formatEst(est.add(r.arr)) : '—')
+      : '—'
+    const arrDelta = arrActual !== undefined
+      ? (r.arr == null && Number.isFinite(actual.delayArr) ? lateHM(actual.delayArr) : diff(arrActual, r.arr))
+      : (actual?.arr != null && r.arr != null ? '~' + diff(actual.arr, r.arr) : ahead && r.arr != null ? estDiff(r.arr) : '—')
     const depAct = depActual !== undefined ? formatActual(depActual) : '—'
-    const depExp = depActual === undefined && ahead && r.dep != null ? formatEst(est.add(r.dep)) : '—'
-    const depDelta = depActual !== undefined ? (r.dep == null && Number.isFinite(actual.delayDep) ? lateHM(actual.delayDep) : diff(depActual, r.dep)) : ahead && r.dep != null ? estDiff(r.dep) : '—'
+    const depExp = depActual === undefined
+      ? (actual?.dep != null ? '~' + formatActual(actual.dep) : ahead && r.dep != null ? formatEst(est.add(r.dep)) : '—')
+      : '—'
+    const depDelta = depActual !== undefined
+      ? (r.dep == null && Number.isFinite(actual.delayDep) ? lateHM(actual.delayDep) : diff(depActual, r.dep))
+      : (actual?.dep != null && r.dep != null ? '~' + diff(actual.dep, r.dep) : ahead && r.dep != null ? estDiff(r.dep) : '—')
     return `<tr class="${stale}${latest}${onLeg}${pass}${ahead && arrActual === undefined && depActual === undefined ? ' est' : ''}"><td><a href="#station=${encodeURIComponent(r.code)}" data-st="${esc(r.code)}">${esc(r.code)}</a></td><td>${formatScheduled(r.arr)}</td><td>${arrAct}</td><td class="exp">${arrExp}</td><td>${arrDelta}</td><td>${formatScheduled(r.dep)}</td><td>${depAct}</td><td class="exp">${depExp}</td><td>${depDelta}</td></tr>`
   })
   if (!rows.length) return '<p class="hint">No available station comparison.</p>'
