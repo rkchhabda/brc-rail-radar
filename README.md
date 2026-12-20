@@ -10,6 +10,11 @@ A map of scheduled train movements for Vadodara Division, packaged as one Window
 **https://rkchhabda.github.io/brc-rail-radar/** shows the same app, served by GitHub Pages from the `docs/` folder.
 
 - **Public data only:** it uses TrainRadar's public timetable (pjay-in archive, CC BY 4.0) and OpenStreetMap track (ODbL) for the Vadodara Division area. It contains **no WTT data**: `build_site.py` never reads the WTT PDFs or the local database.
+  - **Live NTES delays:** every 90 seconds the site reads delays from our own backend ([brc-rail-radar-backend](https://brc-rail-radar.duckdns.org/health), NTES boards of BRC, ANND, BH, GDA, PRTN and EKNR).
+    - In **Live (NTES delay)** mode, the default, each train is drawn where the timetable had it that many minutes ago. Positions are estimates. Times marked ~ are timetable plus delay.
+    - Trains without NTES data follow the timetable, as does every train if the backend is down. The footer shows the time of the last NTES read.
+    - For testing: `?api=http://localhost:8000` uses a local backend and `?api=off` turns live delays off. Other addresses are ignored.
+    - The Windows program does not use this.
   - **Live reports:** **Check live report** works on the site too. One request per click goes from the visitor's browser to Loko.
 - **Rebuilding:** run `python build_site.py`, then commit `docs/`. The data licence is in `docs/DATA-LICENCE.txt`.
 - **Yesterday's running position:** the **Yesterday** button above the section-wise table shows actual running for a past date, board by board, from the public daily records of [pjay-in/indian-railways-delays](https://huggingface.co/datasets/pjay-in/indian-railways-delays) (NTES-derived, CC BY 4.0).
