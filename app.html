@@ -32,7 +32,7 @@
         <div id="run-mode" role="group" aria-label="Time frame" hidden>
           <button type="button" data-mode="now" aria-pressed="true">Now</button>
           <button type="button" data-mode="yesterday" aria-pressed="false">Yesterday</button>
-          <button type="button" class="live-refresh" id="now-refresh" data-live-refresh title="One read of Loko: the live map (position and delay of every running train), then station times at ST, BH, BRC, ANND, ND and GDA">Refresh live</button>
+          <button type="button" class="live-refresh" id="now-refresh" data-live-refresh title="One read of Loko: the live map (position and delay of every running train), then station times at ST, BH, BRC, ANND, ND, GDA and ADI">Refresh live</button>
           <span class="live-refresh-state" id="now-refresh-state"></span>
           <select id="run-date" aria-label="Report date" hidden></select>
           <button type="button" id="report-open" hidden title="Printable daily punctuality report for the selected date">Daily report</button>
@@ -45,6 +45,7 @@
         </table>
         <div class="coverage-line"><span id="coverage">Coverage –</span><span id="right-percent">RT% –</span></div>
         <div class="coverage-meta"><span id="last-report">Last update –</span><span id="unassigned">Unassigned –</span></div>
+        <div id="interchange" aria-live="polite"></div>
         <div id="exit-lines" hidden>
           <button type="button" class="y-pick" id="exit-rt" data-ylist="exit">Exit RT –</button>
           <button type="button" class="y-pick" id="exit-est" data-ylist="exit" data-ykind="estimated">Estimated exits –</button>
@@ -162,7 +163,7 @@
     <select id="su-class" aria-label="Service group"><option value="">All services</option></select>
   </div>
   <div class="su-head"><span id="su-coverage"></span><span id="su-key"></span></div>
-  <div id="su-monitor"><button type="button" class="live-refresh" data-live-refresh title="One read of Loko: the live map (position and delay of every running train), then station times at ST, BH, BRC, ANND, ND and GDA">Refresh live</button><span class="live-refresh-state"></span><span id="su-state"></span><button id="su-next"></button><button id="su-feed" hidden>Local file</button><button id="su-changes" aria-expanded="false">In/out · 10 min</button><span>RT = on time or early / matched · ~ = timetable + running delay · Lost or regained minutes</span></div>
+  <div id="su-monitor"><button type="button" class="live-refresh" data-live-refresh title="One read of Loko: the live map (position and delay of every running train), then station times at ST, BH, BRC, ANND, ND, GDA and ADI">Refresh live</button><span class="live-refresh-state"></span><span id="su-state"></span><button id="su-next"></button><button id="su-feed" hidden>Local file</button><button id="su-changes" aria-expanded="false">In/out · 10 min</button><span>RT = on time or early / matched · ~ = timetable + running delay · Lost or regained minutes</span></div>
   <div id="su-log" hidden></div>
   <div id="su-body"></div>
   <small>Through trains count once in Division. TT and actual refer to the same event. AVG = interval speed in km/h. Unofficial · Not for train control</small>

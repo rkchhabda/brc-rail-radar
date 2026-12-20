@@ -5,7 +5,7 @@
 // Loko asks that the API is called only when a person acts, so there is no timer here.
 import { PROVIDER, isoDate, stationTime } from './live.js?v=super1'
 
-export const LIVE_STATIONS = ['ST', 'BH', 'BRC', 'ANND', 'ND', 'GDA']
+export const LIVE_STATIONS = ['ST', 'BH', 'BRC', 'ANND', 'ND', 'GDA', 'ADI']   // ADI: trains due from the Ahmedabad side
 export const STATION_ENDPOINT = 'https://lokox.devh.in/api/v1/station/live'
 export const MAP_ENDPOINT = 'https://lokox.devh.in/api/v1/live/map'
 const MAP_MAX_AGE_MS = 30 * 60_000
@@ -92,6 +92,7 @@ export class StationFeeds {
     for (const [k, e] of this.byTrain) if (Object.values(e.at).every(s => now - s.stamp > KEEP_MS)) this.byTrain.delete(k)
     for (const [k, m] of this.map) if (now - m.stamp > MAP_MAX_AGE_MS) this.map.delete(k)
   }
+  records(code) { const out = []; for (const e of this.byTrain.values()) if (e.at[code]) out.push(e.at[code]); return out }
   get size() { return new Set([...this.map.keys(), ...[...this.byTrain.values()].map(e => e.number)]).size }
 
   // A report in the same shape as a live train report (live.js readLive), so the views can use either.
@@ -158,4 +159,31 @@ export async function refreshAll(feeds, { keep, fetchImpl = fetch, sleep = ms =>
   }
   feeds.prune(now())
   return { done, mapTrains, problems }
+}
+
+// Trains due at an interchange station (ST, ADI, GDA) from the next division, from station-feed records.
+// A train still on its way shows its expected arrival (Loko's forecast, else timetable + delay); one
+// already at the station shows when it arrived; a train that has left is no longer "expected".
+// `origin` counts trains starting at the station (they come from the neighbouring division too).
+export function interchangeRows(records, { now = Date.now(), hours = 3, origin = true, keep = () => true } = {}) {
+  const rows = []
+  for (const s of records) {
+    if (!keep(s.number) || s.departed || s.cancelled) continue
+    const starts = s.schArr == null
+    if (starts && !origin) continue
+    const tt = starts ? s.schDep : s.schArr
+    if (tt == null) continue
+    const delay = starts ? s.delayDep : s.delayArr
+    let at = null, state = 'expected'
+    if (!starts && s.arrived) { at = s.actArr; state = 'arrived' }
+    else {
+      const forecast = starts ? s.actDep : s.actArr
+      at = forecast != null && forecast > s.stamp - 60_000 ? forecast : Number.isFinite(delay) ? tt + delay * 60_000 : null
+      if (at == null) continue
+      if (at < now - 15 * 60_000 || at > now + hours * 3600_000) continue
+    }
+    rows.push({ number: s.number, station: s.station, kind: starts ? 'dep' : 'arr', tt, at, state,
+      delay: Number.isFinite(delay) ? delay : Math.round((at - tt) / 60_000), platform: s.platform, cur: s.cur, stamp: s.stamp, source: 'Loko' })
+  }
+  return rows.sort((a, b) => a.at - b.at)
 }

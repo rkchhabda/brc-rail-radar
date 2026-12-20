@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BRC Rail Radar · Public Train Movement Dashboard</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 32 32'%3E%3Crect x='-4' y='-4' width='32' height='32' rx='7' fill='%23123d44'/%3E%3Cpath d='M6 17V6Q6 3 12 3T18 6V17H6ZM7 10H17M9 14h.5M14.5 14h.5M9 17l-4 5M15 17l4 5M7 20H17' fill='none' stroke='%2391f7dd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./app.css?v=2026-12-20T101011_0530">
+<link rel="stylesheet" href="./app.css?v=2026-12-20T101611_0530">
 </head>
 <body>
 <div id="banner" role="status"><span>PUBLIC TIMETABLE</span><b>REPORTS ON REQUEST</b><small>Unofficial information · Not for train control</small></div>
@@ -32,7 +32,7 @@
         <div id="run-mode" role="group" aria-label="Time frame" hidden>
           <button type="button" data-mode="now" aria-pressed="true">Now</button>
           <button type="button" data-mode="yesterday" aria-pressed="false">Yesterday</button>
-          <button type="button" class="live-refresh" id="now-refresh" data-live-refresh title="One read of Loko: the live map (position and delay of every running train), then station times at ST, BH, BRC, ANND, ND and GDA">Refresh live</button>
+          <button type="button" class="live-refresh" id="now-refresh" data-live-refresh title="One read of Loko: the live map (position and delay of every running train), then station times at ST, BH, BRC, ANND, ND, GDA and ADI">Refresh live</button>
           <span class="live-refresh-state" id="now-refresh-state"></span>
           <select id="run-date" aria-label="Report date" hidden></select>
           <button type="button" id="report-open" hidden title="Printable daily punctuality report for the selected date">Daily report</button>
@@ -45,6 +45,7 @@
         </table>
         <div class="coverage-line"><span id="coverage">Coverage –</span><span id="right-percent">RT% –</span></div>
         <div class="coverage-meta"><span id="last-report">Last update –</span><span id="unassigned">Unassigned –</span></div>
+        <div id="interchange" aria-live="polite"></div>
         <div id="exit-lines" hidden>
           <button type="button" class="y-pick" id="exit-rt" data-ylist="exit">Exit RT –</button>
           <button type="button" class="y-pick" id="exit-est" data-ylist="exit" data-ykind="estimated">Estimated exits –</button>
@@ -162,7 +163,7 @@
     <select id="su-class" aria-label="Service group"><option value="">All services</option></select>
   </div>
   <div class="su-head"><span id="su-coverage"></span><span id="su-key"></span></div>
-  <div id="su-monitor"><button type="button" class="live-refresh" data-live-refresh title="One read of Loko: the live map (position and delay of every running train), then station times at ST, BH, BRC, ANND, ND and GDA">Refresh live</button><span class="live-refresh-state"></span><span id="su-state"></span><button id="su-next"></button><button id="su-feed" hidden>Local file</button><button id="su-changes" aria-expanded="false">In/out · 10 min</button><span>RT = on time or early / matched · ~ = timetable + running delay · Lost or regained minutes</span></div>
+  <div id="su-monitor"><button type="button" class="live-refresh" data-live-refresh title="One read of Loko: the live map (position and delay of every running train), then station times at ST, BH, BRC, ANND, ND, GDA and ADI">Refresh live</button><span class="live-refresh-state"></span><span id="su-state"></span><button id="su-next"></button><button id="su-feed" hidden>Local file</button><button id="su-changes" aria-expanded="false">In/out · 10 min</button><span>RT = on time or early / matched · ~ = timetable + running delay · Lost or regained minutes</span></div>
   <div id="su-log" hidden></div>
   <div id="su-body"></div>
   <small>Through trains count once in Division. TT and actual refer to the same event. AVG = interval speed in km/h. Unofficial · Not for train control</small>
@@ -194,6 +195,6 @@
   <article id="station-body" class="rv-doc" aria-live="polite"></article>
   <input type="file" id="pf-files" accept=".xlsx" multiple hidden>
 </section>
-<script type="module" src="./app.js?v=2026-12-20T101011_0530"></script>
+<script type="module" src="./app.js?v=2026-12-20T101611_0530"></script>
 </body>
 </html>
