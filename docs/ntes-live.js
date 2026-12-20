@@ -11,7 +11,7 @@ export const BACKEND_CYCLE_MS = 120_000 // the backend reads the NTES boards eve
 export const TIMEOUT_MS = 25_000       // the backend may take 20 s to answer just after it starts
 const FORGET_MS = 90 * 60_000          // a train that left the boards keeps its last delay this long
 const HOLD_MS = 10 * 60_000            // trust "arrived, not departed" this long
-const OVERDUE_MS = 10 * 60_000
+const OVERDUE_MS = 30 * 60_000
 const MIN = 60_000, DAY_MS = DAY * 1000
 
 // ?api=http://localhost:8000 reads a local backend; ?api=off uses the timetable only. Other addresses are
@@ -76,7 +76,9 @@ export function readLogEvent(e, trains) {
   const schArr = t(e.scheduledArrival), schDep = t(e.scheduledDeparture)
   const actArr = t(e.actualArrival), actDep = e.status === 'Departed' ? t(e.actualDeparture) : null
   if ((schArr == null && schDep == null) || (actArr == null && actDep == null)) return null
-  return { number, code, start: istParts(schDep ?? schArr).day - offset, schArr, schDep, actArr, actDep }
+  const stamp = t(e.seenAt) ?? actDep ?? actArr
+  const platform = /^[0-9A-Z]{1,3}$/i.test(e.platform ?? '') ? e.platform : null
+  return { number, code, start: istParts(schDep ?? schArr).day - offset, schArr, schDep, actArr, actDep, stamp, platform }
 }
 
 export class NtesLive {
@@ -107,28 +109,71 @@ export class NtesLive {
     return [...out.values()].sort((a, b) => (a.actDep ?? a.actArr) - (b.actDep ?? b.actArr))
   }
 
+  // Latest observed run built from the day log when a train has left /api/trains (e.g. after refresh).
+  latestFromLog(number, day = null, now = Date.now()) {
+    const visits = (this.log.get(number) || [])
+      .filter(v => (day == null || v.start === day) && (v.actDep != null || v.actArr != null))
+      .sort((a, b) => (a.actDep ?? a.actArr) - (b.actDep ?? b.actArr))
+    const v = visits.at(-1)
+    if (!v) return null
+    const stamp = v.stamp ?? v.actDep ?? v.actArr
+    if (day == null && now - stamp >= FORGET_MS) return null
+    const departed = v.actDep != null, arrived = v.actArr != null
+    const delay = departed && v.schDep != null ? Math.round((v.actDep - v.schDep) / MIN)
+      : arrived && v.schArr != null ? Math.round((v.actArr - v.schArr) / MIN) : null
+    return { number, code: v.code, status: departed ? 'Departed' : 'Arrived', stamp,
+      schArr: v.schArr, schDep: v.schDep, actArr: v.actArr, actDep: v.actDep,
+      expArr: null, expDep: null, arrived, departed, start: v.start, delay, platform: v.platform ?? null }
+  }
+
   add(raw, trains, now = Date.now()) {
     if (!raw || !Array.isArray(raw.trains)) throw new Error('Live data could not be read')
     const next = new Map()
-    for (const t of raw.trains) { const r = readTrain(t, trains, now); if (r) next.set(r.number, r) }
+    for (const t of raw.trains) {
+      const r = readTrain(t, trains, now)
+      if (!r) continue
+      const prev = this.runs.get(r.number)
+      // Preserve last known stamp, actual times, and expected times if the new update omits them.
+      if (prev && prev.start === r.start && prev.code === r.code) {
+        const merged = {
+          ...r,
+          stamp: Number.isFinite(r.stamp) ? r.stamp : prev.stamp,
+          actArr: r.actArr ?? prev.actArr,
+          actDep: r.actDep ?? prev.actDep,
+          expArr: r.expArr ?? prev.expArr,
+          expDep: r.expDep ?? prev.expDep,
+          arrived: r.arrived || prev.arrived,
+          departed: r.departed || prev.departed,
+          platform: r.platform ?? prev.platform,
+        }
+        next.set(r.number, merged)
+      } else {
+        next.set(r.number, r)
+      }
+    }
     this.matched = next.size
     this.sync = Date.parse(raw.lastSuccessfulSync) || 0
     this.stale = raw.stale === true
-    // A train past its last polled station drops off the boards. Keep its last delay for a while.
+    // A train past its last polled station drops off the boards. Keep its last delay, actuals & expected times.
     for (const [n, r] of this.runs) if (!next.has(n) && now - r.stamp < FORGET_MS) next.set(n, r)
     this.runs = next
     this.error = null
   }
 
   // The run to move by its delay, or null to keep the timetable.
+  // Falls back to the day log (/api/events) when a departed train is missing from /api/trains.
   shift(number, now = Date.now()) {
     const r = this.runs.get(number)
-    return r && r.delay != null && r.status !== 'Cancelled' && now - r.stamp < FORGET_MS ? r : null
+    if (r && r.delay != null && r.status !== 'Cancelled' && now - r.stamp < FORGET_MS) return r
+    if (r) return null
+    const logged = this.latestFromLog(number, null, now)
+    return logged && logged.delay != null ? logged : null
   }
 
   // Same shape as a live train report (live.js readLive). Forecasts are never marked as observed.
   report(number, day) {
-    const r = this.runs.get(number)
+    let r = this.runs.get(number)
+    if (!r || r.start !== day) r = this.latestFromLog(number, day)
     if (!r || r.start !== day) return null
     const ahead = sch => sch == null || r.delay == null ? undefined : sch + r.delay * MIN
     const row = { code: r.code, stops: true, schArr: r.schArr ?? undefined, schDep: r.schDep ?? undefined,

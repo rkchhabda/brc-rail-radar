@@ -9,7 +9,7 @@ import { trainHistory } from './trend.js?v=t1'
 import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS, interchangeRows } from './live-monitor.js?v=lm3'
 import { DelayTrail } from './delay-trail.js?v=d1'
 import { eventsToReport } from './live-day.js?v=ld1'
-import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n3'
+import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n4'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
 
