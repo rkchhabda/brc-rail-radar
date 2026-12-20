@@ -1348,6 +1348,7 @@ async function loadYesterday(date) {
     $('run-date').value = date
     yesterdayReport = null; yesterdayList = null; yesterdayPick = null; punctualityList = null; lossList = null; lossNet = new Map()
     updateManagementAndDashboard()
+    if (!yesterdayIndex.some(d => d.date === date)) throw Error('date not in the records')
     const res = await fetch('actuals/' + date + '.json', { cache: 'no-store' })
     if (!res.ok) throw Error('report ' + res.status)
     const report = await res.json()
@@ -2082,7 +2083,14 @@ function bindStation() {
   $('station-back').onclick = () => { stationFromApp = false; location.hash = '' }
   $('station-print').onclick = () => window.print()
 }
+// A page view (report, trend, history, station) must never open under a modal dialog: the dialog
+// would stay on top, invisible, and block every click (e.g. after browser Back from the Supervisor).
+function closeOverlays() {
+  for (const id of ['supervisor', 'hub', 'perf']) if ($(id)?.open) $(id).close()
+  if (kpiOpen) { kpiOpen = null; renderKpiPop() }
+}
 function route() {
+  if (STATIC && (reportDate() || trendRoute() || stationRoute())) closeOverlays()
   if (STATIC && reportDate()) { hideTrend(); hideStation(); showReport(); return true }
   if (STATIC && trendRoute()) { hideReport(); hideStation(); showTrend(); return true }
   if (STATIC && stationRoute()) { hideReport(); hideTrend(); showStation(); return true }
