@@ -583,3 +583,18 @@ nav#side{width:400px}
 #interchange .ic-table td.slight{color:#fbbf24}
 #interchange .ic-table tr.arrived td{background:#16352f}
 #interchange .ic-where{color:#9fb3bf;font-size:.7rem}
+/* clickable KPI tiles */
+.kpi[data-kpi]{cursor:pointer;transition:outline-color .15s}
+.kpi[data-kpi]:hover,.kpi[data-kpi]:focus-visible{outline:2px solid #5eead4;outline-offset:-2px}
+.kpi.on{outline:2px solid #5eead4;outline-offset:-2px;background:#173b38}
+#kpi-pop{position:fixed;top:92px;left:50%;transform:translateX(-50%);z-index:40;max-height:60vh;overflow:auto;min-width:560px;
+  background:#0f2230;border:1px solid #2f5d6b;border-radius:10px;box-shadow:0 12px 30px #0009;padding:.5rem .7rem;font-size:.85rem}
+#kpi-pop header{display:flex;gap:.5rem;align-items:center;margin-bottom:.35rem}
+#kpi-pop header button{margin-left:auto;background:none;border:0;color:#cfe;font-size:1.2rem;cursor:pointer}
+#kpi-pop table{width:100%;border-collapse:collapse}
+#kpi-pop th,#kpi-pop td{padding:.2rem .35rem;text-align:left;border-bottom:1px solid #1d3a48}
+#kpi-pop td button{background:#163646;border:1px solid #2f5d6b;color:#7dd3c0;font-weight:700;border-radius:5px;cursor:pointer}
+#kpi-pop .kp-name{color:#b8cbd5;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#kpi-pop td.late10{color:#fbbf24}#kpi-pop td.late30{color:#fb923c}#kpi-pop td.late31{color:#f87171;font-weight:700}
+#traffic .kpi-dim{opacity:.13}
+.rv-doc .rv-live{background:#fff7e6;border:1px solid #f0c36d;border-radius:6px;padding:.4rem .6rem;font-size:.88rem}

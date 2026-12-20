@@ -8,7 +8,8 @@ import { buildDailyReport, buildDailyReportCSV, BAND_LABEL, SHIFTS, shiftReport 
 import { trainHistory } from './trend.js?v=t1'
 import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS, interchangeRows } from './live-monitor.js?v=lm3'
 import { DelayTrail } from './delay-trail.js?v=d1'
-import { NtesLive, POLL_MS, apiBase, fetchTrains, delayedRuns, delayedState } from './ntes-live.js?v=n1'
+import { eventsToReport } from './live-day.js?v=ld1'
+import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, delayedRuns, delayedState } from './ntes-live.js?v=n1'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
 
@@ -238,6 +239,14 @@ function drawStatic() {
   highlight()
 }
 let fitted = false
+// Lateness as +hh:mm (RT when on time, − when early), e.g. 415 → +06:55, 8 → +00:08.
+function lateHM(min) {
+  if (!Number.isFinite(min)) return '—'
+  const m = Math.round(min)
+  if (m === 0) return 'RT'
+  const a = Math.abs(m)
+  return (m > 0 ? '+' : '−') + String(Math.floor(a / 60)).padStart(2, '0') + ':' + String(a % 60).padStart(2, '0')
+}
 let perfOpen = false
 document.addEventListener('toggle', e => { if (e.target.matches?.('#info details.perf')) perfOpen = e.target.open }, true)
 function mapWidth() {
@@ -359,7 +368,7 @@ function frame(force) {
     const report = currentReport(it.n)
     const status = reportStatus(it.n)
     const delay = report?.latest?.delay
-    const delayText = status === 'no-report' ? '--' : status === 'cancelled' ? 'CAN' : Number.isFinite(delay) ? (delay > 0 ? '+' + delay + 'm' : delay < 0 ? Math.abs(delay) + 'm early' : 'RT') : '--'
+    const delayText = status === 'no-report' ? '--' : status === 'cancelled' ? 'CAN' : Number.isFinite(delay) ? lateHM(delay) : '--'
     const event = report?.old ? null : report?.latest
     const row = event && report.rows.find(r => r.code === event.code && (r.arr === event.at || r.dep === event.at))
     const planned = event?.event === 'departed' ? row?.schDep : row?.schArr
@@ -427,7 +436,8 @@ function frame(force) {
       const entry = report && { report }
       rect.setAttribute('fill', entry?.report?.cancelled ? '#adb5bd' : entry?.report?.old ? '#ff922b' : entry ? '#63d3bc' : '#7f8c8d')
     } else rect.setAttribute('fill', colorOf(data.trains[it.n]?.category))
-    g.setAttribute('class', [it.r.leg[7] ? 'fb' : 'wtt', it.r.halted ? 'halt' : '', it.n === selTrain ? 'sel' : ''].join(' '))
+    g.setAttribute('class', [it.r.leg[7] ? 'fb' : 'wtt', it.r.halted ? 'halt' : '', it.n === selTrain ? 'sel' : '', kpiKeep && !kpiKeep.has(it.n) ? 'kpi-dim' : ''].join(' '))
+    g.leader.classList.toggle('kpi-dim', !!kpiKeep && !kpiKeep.has(it.n))
     if (it.n === selTrain) $('traffic').append(g)
   }
   for (const [n, g] of markers) if (!runs.has(n) || movement === 'reported') { g.leader.remove(); g.remove(); markers.delete(n) }
@@ -576,15 +586,14 @@ function trainTimingComparison(n) {
   const est = estimateFrom(n, report)
   const estCodes = new Set(est ? est.rows.slice(est.from).map(r => r.code) : [])
   const formatEst = s => s == null ? '—' : '~' + hms(s).slice(0, 5)
-  const estDiff = s => s == null ? '—' : '~' + (est.delay === 0 ? 'RT' : (est.delay > 0 ? '+' : '') + est.delay + 'm')
+  const estDiff = s => s == null ? '—' : '~' + lateHM(est.delay)
   const observed = new Map()
   for (const r of reportRows) observed.set(r.code, observed.has(r.code) ? null : r)
   const formatScheduled = ms => ms == null ? '—' : hms(ms).slice(0, 5)
   const formatActual = r => r == null ? '—' : fmtTime(r).slice(0, 5)
   const diff = (actual, scheduledMs) => {
     if (actual == null || scheduledMs == null) return '—'
-    const minute = Math.round((actual - (scheduledMs - 19800) * 1000) / 60000)
-    return minute === 0 ? 'RT' : (minute > 0 ? '+' + minute : String(minute)) + 'm'
+    return lateHM(Math.round((actual - (scheduledMs - 19800) * 1000) / 60000))
   }
   const rows = scheduled.filter((r, i, all) => i === 0 || all[i - 1].code !== r.code).map(r => {
     const actual = scheduled.filter(v => v.code === r.code).length === 1 ? observed.get(r.code) : null
@@ -1038,6 +1047,13 @@ function estimateFrom(n, report) {
 }
 
 // ---------------------------------------------------------------- NTES delays (our backend, public site only)
+// The backend reads NTES every 2 min. Read it just after its next update is due, so new delays appear
+// within ~15 s of reaching the backend, at about one request per 2 min per screen (its limit is 30/min
+// per address, shared by an office). If the backend is late, try every 30 s.
+function nextNtesRead(sync, now = Date.now()) {
+  const due = sync + BACKEND_CYCLE_MS + 15_000
+  return !sync || due <= now ? now + POLL_MS : Math.min(due, now + BACKEND_CYCLE_MS + 30_000)
+}
 function ntesText() {
   if (!NTES_API) return 'Public snapshot · live reports on request'
   if (!ntes.sync) return ntes.error ? 'NTES live data unavailable · timetable shown' : 'Loading NTES delays…'
@@ -1045,13 +1061,61 @@ function ntesText() {
   return ntes.fresh() ? `NTES ${at} · ${ntes.matched} trains${ntes.stale || ntes.error ? ' · update delayed' : ''}` : `NTES last read ${at} · too old, check times`
 }
 async function pollNtes() {
-  if (!NTES_API || ntesPoll.running || document.hidden || Date.now() - ntesPoll.at < POLL_MS) return
-  ntesPoll.running = true; ntesPoll.at = Date.now()
-  try { ntes.add(await fetchTrains(NTES_API), data.trains) }
+  if (!NTES_API || ntesPoll.running || document.hidden || Date.now() < (ntesPoll.next || 0)) return
+  ntesPoll.running = true; ntesPoll.at = Date.now(); ntesPoll.next = Date.now() + POLL_MS
+  try { ntes.add(await fetchTrains(NTES_API), data.trains); ntesPoll.next = nextNtesRead(ntes.sync) }
   catch (err) { ntes.error = err?.message || 'unavailable' } // keep the last delays; they age out by themselves
   finally { ntesPoll.running = false; recordTrail(); renderInterchange() }
   health(); frame(true)
 }
+
+// ---------------------------------------------------------------- KPI tiles: list and locate trains
+const KPI_TITLE = { active: 'Active trains', up: 'UP trains', down: 'DOWN trains', unknown: 'Direction not set', right: 'Right time',
+  'late-10': 'Late 1–10 min', 'late-30': 'Late 11–30 min', 'late-31': 'Late over 30 min', 'no-report': 'No report' }
+let kpiOpen = null, kpiKeep = null   // trains of the open KPI tile; the map dims the rest
+function kpiTrains(kind) {
+  const out = []
+  for (const [n, r] of runs) {
+    if (outsideLeg(r.leg)) continue
+    const status = reportStatus(n), dir = directionOfLeg(r.leg)
+    const ok = kind === 'active' || (kind === 'up' && dir === 'UP') || (kind === 'down' && dir === 'DOWN') ||
+      (kind === 'unknown' && dir !== 'UP' && dir !== 'DOWN') || kind === status
+    if (!ok) continue
+    const rep = currentReport(n), delay = rep?.latest?.delay
+    out.push({ n, leg: r.leg, delay: Number.isFinite(delay) ? delay : null, near: rep?.latest?.code || null, src: rep?.source || '' })
+  }
+  return out.sort((a, b) => (b.delay ?? -1e9) - (a.delay ?? -1e9) || a.n.localeCompare(b.n))
+}
+function dimMarkers(keep) {
+  kpiKeep = keep
+  for (const [n, g] of markers) { const off = !!keep && !keep.has(n); g.classList.toggle('kpi-dim', off); g.leader?.classList.toggle('kpi-dim', off) }
+}
+function renderKpiPop() {
+  const pop = $('kpi-pop')
+  if (!kpiOpen) { pop.hidden = true; dimMarkers(null); document.querySelectorAll('.kpi.on').forEach(k => k.classList.remove('on')); return }
+  const list = kpiTrains(kpiOpen)
+  dimMarkers(new Set(list.map(x => x.n)))
+  const rows = list.map(x => `<tr><td><button type="button" data-kpi-train="${esc(x.n)}">${esc(x.n)}</button></td>
+    <td class="kp-name">${esc(data.trains[x.n]?.name || '')}</td><td>${esc(x.leg[1])} → ${esc(x.leg[2])}</td>
+    <td>${x.near ? 'near ' + esc(x.near) : '—'}</td><td class="${x.delay > 30 ? 'late31' : x.delay > 10 ? 'late30' : x.delay > 0 ? 'late10' : ''}">${x.delay == null ? '—' : lateHM(x.delay)}</td></tr>`).join('')
+  const html = `<header><b>${esc(KPI_TITLE[kpiOpen])}</b> · ${list.length} trains · shown on the map, others dimmed <button type="button" data-kpi-close aria-label="Close">×</button></header>
+    ${list.length ? `<table><thead><tr><th>Train</th><th>Name</th><th>Leg</th><th>Position</th><th>Late</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No trains in this group now.</p>'}`
+  if (pop._html !== html) { pop.innerHTML = html; pop._html = html }
+  pop.hidden = false
+  document.querySelectorAll('.kpi').forEach(k => k.classList.toggle('on', k.dataset.kpi === kpiOpen))
+}
+document.addEventListener('click', e => {
+  const tile = e.target.closest('[data-kpi]')
+  if (tile) { kpiOpen = kpiOpen === tile.dataset.kpi ? null : tile.dataset.kpi; renderKpiPop(); return }
+  const t = e.target.closest('[data-kpi-train]')
+  if (t) { pickTrain(t.dataset.kpiTrain); return }
+  if (e.target.closest('[data-kpi-close]')) { kpiOpen = null; renderKpiPop() }
+})
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-kpi]')) { e.preventDefault(); e.target.click() }
+  if (e.key === 'Escape' && kpiOpen) { kpiOpen = null; renderKpiPop() }
+})
+setInterval(() => { if (kpiOpen) renderKpiPop() }, 5000)
 
 // ---------------------------------------------------------------- expected at the interchange points
 // Trains due from the next division at ST (Mumbai side), ADI (Ahmedabad side, entering at GER) and
@@ -1096,7 +1160,7 @@ function renderInterchange() {
   if (!box) return
   if (!live || runMode !== 'now') { if (box.innerHTML) box.innerHTML = ''; return }
   const now = Date.now(), hm = t => fmtTime(t).slice(0, 5)
-  const lateText = d => !Number.isFinite(d) ? '—' : d > 0 ? '+' + d : d < 0 ? d + '' : 'RT'
+  const lateText = lateHM
   const parts = INTERCHANGES.map(x => {
     const rows = interchangeList(x, now)
     const body = rows.slice(0, 12).map(r => {
@@ -1108,9 +1172,9 @@ function renderInterchange() {
     }).join('')
     return `<details class="ic" open><summary><b>${esc(x.code)}</b> <span>${esc(x.side)}</span> <em>${rows.length}</em></summary>
       ${rows.length ? `<table class="ic-table"><thead><tr><th>Train</th><th>TT</th><th>Expected</th><th>Late</th><th></th></tr></thead><tbody>${body}</tbody></table>${rows.length > 12 ? `<small>+${rows.length - 12} more in the next ${IC_HOURS} hours</small>` : ''}`
-        : `<small>${x.code === 'GDA' && ntes.fresh() ? `None expected in the next ${IC_HOURS} hours.` : liveRefresh.at ? `None in the station feed for the next ${IC_HOURS} hours.` : 'Press Refresh live for trains due here.'}</small>`}</details>`
+        : `<small>${ntes.fresh() ? `None expected in the next ${IC_HOURS} hours.` : 'Waiting for NTES data.'}</small>`}</details>`
   }).join('')
-  const html = `<h3 class="ic-head">Expected at interchange · next ${IC_HOURS} h</h3>${parts}<small class="hint">~ = expected (Loko forecast or timetable + delay). ST and ADI fill on Refresh live; GDA also from NTES every 30 s.</small>`
+  const html = `<h3 class="ic-head">Expected at interchange · next ${IC_HOURS} h</h3>${parts}<small class="hint">~ = expected (timetable + delay). Updated automatically from the NTES boards of ST, ADI and GDA.</small>`
   if (box._html !== html) { box.innerHTML = html; box._html = html }
 }
 setInterval(renderInterchange, 5000)
@@ -1529,6 +1593,24 @@ const reportDate = () => {
   const d = new URLSearchParams(location.hash.slice(1)).get('report')
   return d && /^\d{4}-\d\d-\d\d$/.test(d) ? d : ''
 }
+const reportLive = () => new URLSearchParams(location.hash.slice(1)).get('live') === '1'
+// Today (or another day in the backend's day log): same report, from the NTES boards of eight stations.
+async function loadLiveDay(date) {
+  try {
+    if (!NTES_API) throw Error('no backend')
+    const res = await fetch(NTES_API + '/api/events?date=' + date, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(25_000) })
+    if (!res.ok) throw Error('events ' + res.status)
+    const report = eventsToReport(await res.json(), { trains: data.trains })
+    await ensureDistances()
+    yesterdayReport = report
+    yesterdayList = yesterdayEntries(report)
+    punctualityList = punctualityEntries(report, exitDistances.failed ? {} : exitDistances)
+    lossList = boardLoss(report, lossContext(boardDistances.failed ? {} : boardDistances, exitDistances.failed ? {} : exitDistances))
+    lossNet = netIndex(lossList)
+  } catch (err) {
+    yesterdayReport = { failed: true, live: true, reason: String(err?.message || err) }
+  }
+}
 const reportShift = () => { const s = +new URLSearchParams(location.hash.slice(1)).get('shift'); return SHIFTS.some(x => x.id === s) ? s : 0 }
 // The day's lists, or only the runs of one shift.
 function reportLists() {
@@ -1544,11 +1626,20 @@ async function bindReportsPanel() {
   try {
     const idx = await (await fetch('actuals/index.json', { cache: 'no-store' })).json()
     const dates = [...(idx.dates || [])].reverse()
-    $('rep-date').innerHTML = dates.map(d => `<option value="${esc(d.date)}">${esc(fmtDate(Date.parse(d.date + 'T12:00:00+05:30')))}${d.provisional ? ' · provisional' : ''}</option>`).join('') || '<option value="">No records</option>'
+    const label = d => fmtDate(Date.parse(d + 'T12:00:00+05:30'))
+    let live = []
+    try {
+      const res = NTES_API && await fetch(NTES_API + '/api/events', { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(25_000) })
+      if (res?.ok) { const p = await res.json(); live = [...new Set([p.date, ...(p.days || [])])].filter(d => /^\d{4}-\d\d-\d\d$/.test(d) && !dates.some(x => x.date === d)).sort().reverse() }
+    } catch { /* backend without the day log yet */ }
+    $('rep-date').innerHTML = live.map(d => `<option value="live:${esc(d)}">${esc(label(d))} · live (NTES boards)</option>`).join('') +
+      dates.map(d => `<option value="${esc(d.date)}">${esc(label(d.date))}${d.provisional ? ' · provisional' : ''}</option>`).join('') || '<option value="">No records</option>'
+    if (!live.length) $('reports-sec').querySelector('.hint').textContent = 'Daily records (NTES-derived) arrive two days late. Today and yesterday appear here, live from the NTES boards, once the backend update with the day log is installed.'
   } catch { $('rep-date').innerHTML = '<option value="">Records unavailable</option>' }
-  const go = what => { const d = $('rep-date').value; if (!d) return
-    if (what === 'report') { reportFromApp = true; location.hash = `report=${d}` + (+$('rep-shift').value ? `&shift=${$('rep-shift').value}` : '') }
-    else if (what === 'station') location.hash = `station=BRC&date=${d}`
+  const go = what => { const v = $('rep-date').value; if (!v) return
+    const isLive = v.startsWith('live:'), d = v.replace('live:', '')
+    if (what === 'report') { reportFromApp = true; location.hash = `report=${d}` + (isLive ? '&live=1' : '') + (+$('rep-shift').value ? `&shift=${$('rep-shift').value}` : '') }
+    else if (what === 'station') { if (isLive) { $('reports-sec').querySelector('.hint').textContent = 'The station view needs the full daily records; pick a date without “live”.'; return } location.hash = `station=BRC&date=${d}` }
     else location.hash = 'trend' }
   $('rep-go').onclick = () => go('report'); $('rep-station').onclick = () => go('station'); $('rep-trend').onclick = () => go('trend')
 }
@@ -1573,7 +1664,10 @@ async function showReport() {
   document.body.classList.add('page-mode')
   $('report-view').hidden = false
   document.title = `BRC ${reportShift() ? "shift " + reportShift() : "daily"} punctuality report · ${date}`
-  if (yesterdayReport?.meta?.date !== date || !lossList) {
+  if (reportLive()) {
+    $('report-body').textContent = 'Loading the day log from the NTES boards…'
+    await loadLiveDay(date)
+  } else if (yesterdayReport?.meta?.date !== date || !lossList || yesterdayReport?.meta?.live) {
     $('report-body').textContent = 'Loading daily records…'
     await loadYesterday(date)
   }
@@ -1586,14 +1680,17 @@ async function showReport() {
 function renderReport(date) {
   const body = $('report-body')
   if (!yesterdayReport || yesterdayReport.failed || yesterdayReport.meta?.date !== date) {
-    body.innerHTML = `<h1>Daily punctuality report</h1><p>No daily records could be loaded for ${esc(date)}. Records are kept for the last 31 days.</p>`
+    body.innerHTML = reportLive()
+      ? `<h1>Live punctuality report</h1><p>The day log for ${esc(date)} could not be loaded from the NTES backend${yesterdayReport?.reason ? ' (' + esc(yesterdayReport.reason) + ')' : ''}. It is available once the backend update with the day log is installed on the server.</p>`
+      : `<h1>Daily punctuality report</h1><p>No daily records could be loaded for ${esc(date)}. Records are kept for the last 31 days.</p>`
     $('report-print').disabled = $('report-csv').disabled = true
     return
   }
   $('report-print').disabled = $('report-csv').disabled = false
   const L = reportLists()
   const d = buildDailyReport(L.rep, L.ent, L.pun, L.los)
-  const shiftNav = `<p class="rv-shifts">${[{ id: 0, label: 'Whole day' }, ...SHIFTS].map(x => x.id === L.shift ? `<b>${x.id ? 'Shift ' + x.id + ' · ' : ''}${esc(x.label)}</b>` : `<a href="#report=${date}${x.id ? '&shift=' + x.id : ''}">${x.id ? 'Shift ' + x.id + ' · ' : ''}${esc(x.label)}</a>`).join(' · ')}</p>`
+  const liveQ = reportLive() ? '&live=1' : ''
+  const shiftNav = `<p class="rv-shifts">${[{ id: 0, label: 'Whole day' }, ...SHIFTS].map(x => x.id === L.shift ? `<b>${x.id ? 'Shift ' + x.id + ' · ' : ''}${esc(x.label)}</b>` : `<a href="#report=${date}${liveQ}${x.id ? '&shift=' + x.id : ''}">${x.id ? 'Shift ' + x.id + ' · ' : ''}${esc(x.label)}</a>`).join(' · ')}</p>`
   const x = d.exit, s = d.start
   const day = fmtDate(Date.parse(d.date + 'T12:00:00+05:30'))
   const bandCols = ['TR', '1–10', '11–30', '>30', 'NR']
@@ -1607,6 +1704,7 @@ function renderReport(date) {
     <h1>Vadodara Division · ${d.shift ? 'Shift ' + d.shift.id + ' punctuality report' : 'Daily punctuality report'}</h1>
     <p class="rv-date">${esc(day)}${d.shift ? ' · ' + esc(d.shift.label) + ' IST' : ''}${d.provisional ? ' <span class="rv-prov">Provisional</span>' : ''}</p>
     ${shiftNav}
+    ${yesterdayReport.meta?.live ? `<p class="rv-live"><b>Live report</b> from the NTES boards of ${esc((yesterdayReport.meta.attribution || '').replace('NTES boards of ', ''))}, as of ${esc(fmtTime(Date.parse(yesterdayReport.meta.built_at)).slice(0, 5))} IST${yesterdayReport.meta.partial ? '; the day is still running, so later trains are not in it yet' : ''}. Only those stations are covered, so exits at GER are estimated from ANND/ADI. The public daily records replace it two days later.</p>` : ''}
     <p class="rv-meta">Passenger-carrying trains, ${d.shift ? 'leaving the division (last halt inside it) between ' + esc(d.shift.label) : '00:00–24:00'} IST, ${d.runs} runs. Actual times: ${esc(d.attribution)} (${esc(d.licence)}).
       Daily files used: ${esc(d.files.join(', ') || '—')}. Data built: ${esc(d.builtAt || '—')}.${d.provisional ? ' Trains still running are added as later files arrive.' : ''}</p>
   </header>
@@ -2098,7 +2196,7 @@ function drawBoard() {
     return `<tr><td><button data-run="${esc(e.number)}" data-origin="${e.origin}" title="Open train · origin ${isoDate(e.origin)}">${esc(e.number)}</button> ${esc(data.trains[e.number]?.name||'')}</td>
       <td>${event}<small>${direction}${esc(e.other)}</small></td>
       <td>${time(e.abs*1000-19800000)}</td><td class="observed">${time(r.actual)}</td>
-      <td class="forecast">${r.estimated?'~':''}${time(r.expected)}</td><td>${r.delta==null?'—':(r.estimated?'~':'')+(r.delta>0?'+':'')+r.delta}</td>
+      <td class="forecast">${r.estimated?'~':''}${time(r.expected)}</td><td>${r.delta==null?'—':(r.estimated?'~':'')+lateHM(r.delta)}</td>
       <td>${esc(r.platform||'—')}</td><td>${r.state||''} ${time(r.stamp)}</td></tr>`
   }).join('') || (type==='pass'?'<tr><td colspan="8">No explicit pass timings in this timetable window.</td></tr>':'<tr><td colspan="8">No scheduled events in this window.</td></tr>')
   const output=$('hub-rows')
@@ -2470,7 +2568,7 @@ function renderSupervisor(){
     }
     candidates.push({n,key,premium:cls==='premium',delay:diff??(report?.old?report.latest?.delay:null),
       tried:attempts.get(key)||e?.at,blocked:e?.status==='loading'||(report&&!report.old&&(report.cancelled||report.diverted))})
-    const signed=diff==null?'—':diff>0?'+'+diff:diff===0?'RT':String(diff)
+    const signed=diff==null?'—':lateHM(diff)
     const service=event && legs.filter(x=>x[0]===n && x[13]===l[13])
     const matched=event && performanceFor(service,distances,report,day0).latest
     const last=matched && ms-matched.at<=1800000?matched:null
