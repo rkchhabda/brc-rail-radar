@@ -6,7 +6,7 @@ import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yeste
 import { context as lossContext, boardLoss, boardTable, boardTrains, netIndex } from './board-loss.js?v=b1'
 import { buildDailyReport, buildDailyReportCSV, BAND_LABEL, SHIFTS, shiftReport } from './daily-report.js?v=d2'
 import { trainHistory } from './trend.js?v=t1'
-import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS } from './live-monitor.js?v=lm2'
+import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS, interchangeRows } from './live-monitor.js?v=lm3'
 import { DelayTrail } from './delay-trail.js?v=d1'
 import { NtesLive, POLL_MS, apiBase, fetchTrains, delayedRuns, delayedState } from './ntes-live.js?v=n1'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
@@ -1012,7 +1012,7 @@ async function refreshLive() {
     if (r.problems.some(p => /busy|rate/i.test(p))) liveManager.backoffUntil = Date.now() + 60_000
   } finally {
     liveRefresh.running = false; liveRefresh.at = Date.now()
-    showLiveRefresh(); recordTrail(); updateManagementAndDashboard(); renderSupervisor(); renderInfo(); frame(true)
+    showLiveRefresh(); recordTrail(); renderInterchange(); updateManagementAndDashboard(); renderSupervisor(); renderInfo(); frame(true)
   }
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-live-refresh]')) refreshLive() })
@@ -1049,9 +1049,72 @@ async function pollNtes() {
   ntesPoll.running = true; ntesPoll.at = Date.now()
   try { ntes.add(await fetchTrains(NTES_API), data.trains) }
   catch (err) { ntes.error = err?.message || 'unavailable' } // keep the last delays; they age out by themselves
-  finally { ntesPoll.running = false; recordTrail() }
+  finally { ntesPoll.running = false; recordTrail(); renderInterchange() }
   health(); frame(true)
 }
+
+// ---------------------------------------------------------------- expected at the interchange points
+// Trains due from the next division at ST (Mumbai side), ADI (Ahmedabad side, entering at GER) and
+// GDA (Ratlam side): Loko station feeds (Refresh live) and, at GDA, NTES "Expected" trains.
+const INTERCHANGES = [
+  { code: 'ST', side: 'from Mumbai side', origin: true },
+  { code: 'ADI', side: 'from Ahmedabad side · enters at GER', origin: true },
+  { code: 'GDA', side: 'from Ratlam side', origin: false }
+]
+const IC_HOURS = 6
+let entryCache = null
+// Trains that leave this station into the division but never reach it from inside: they come from outside.
+function entering(n, code) {
+  if (!entryCache) {
+    if (!legs.length) return false
+    entryCache = new Map()
+    for (const l of legs) {
+      const e = entryCache.get(l[0]) || entryCache.set(l[0], { starts: new Set(), ends: new Set() }).get(l[0])
+      e.starts.add(l[1]); e.ends.add(l[2])
+    }
+  }
+  const e = entryCache.get(n)
+  return !!e && e.starts.has(code) && !e.ends.has(code)
+}
+function interchangeList(x, now = Date.now()) {
+  if (!live) return []
+  const best = new Map()
+  const put = r => { const had = best.get(r.number); if (!had || r.stamp > had.stamp) best.set(r.number, r) }
+  for (const r of interchangeRows(stationFeeds.records(x.code), { now, hours: IC_HOURS, origin: x.origin, keep: n => entering(n, x.code) })) put(r)
+  for (const r of ntes.runs.values()) {
+    if (r.code !== x.code || r.departed || r.status === 'Cancelled' || r.schArr == null || !entering(r.number, x.code)) continue
+    if (now - r.stamp > 30 * 60_000) continue
+    const at = r.arrived ? r.actArr : Number.isFinite(r.delay) ? r.schArr + r.delay * 60_000 : null
+    if (at == null || (!r.arrived && (at < now - 15 * 60_000 || at > now + IC_HOURS * 3600_000))) continue
+    put({ number: r.number, station: x.code, kind: 'arr', tt: r.schArr, at, state: r.arrived ? 'arrived' : 'expected',
+      delay: r.delay ?? Math.round((at - r.schArr) / 60_000), platform: r.platform, cur: null, stamp: r.stamp, source: 'NTES' })
+  }
+  return [...best.values()].sort((a, b) => a.at - b.at)
+}
+function renderInterchange() {
+  const box = $('interchange')
+  if (!box) return
+  if (!live || runMode !== 'now') { if (box.innerHTML) box.innerHTML = ''; return }
+  const now = Date.now(), hm = t => fmtTime(t).slice(0, 5)
+  const lateText = d => !Number.isFinite(d) ? '—' : d > 0 ? '+' + d : d < 0 ? d + '' : 'RT'
+  const parts = INTERCHANGES.map(x => {
+    const rows = interchangeList(x, now)
+    const body = rows.slice(0, 12).map(r => {
+      const name = data.trains[r.number]?.name || ''
+      const where = r.state === 'arrived' ? `at ${esc(x.code)}` + (r.platform ? ' · PF ' + esc(r.platform) : '') : r.cur ? 'near ' + esc(r.cur) : ''
+      return `<tr class="${r.state}"><td><button type="button" data-ic-train="${esc(r.number)}" title="${esc(name)}">${esc(r.number)}</button></td>
+        <td>${r.kind === 'dep' ? 'Dep ' : ''}${hm(r.tt)}</td><td>${r.state === 'arrived' ? 'Arr ' + hm(r.at) : '~' + hm(r.at)}</td>
+        <td class="${r.delay > 10 ? 'late' : r.delay > 0 ? 'slight' : ''}">${lateText(r.delay)}</td><td class="ic-where">${where}</td></tr>`
+    }).join('')
+    return `<details class="ic" open><summary><b>${esc(x.code)}</b> <span>${esc(x.side)}</span> <em>${rows.length}</em></summary>
+      ${rows.length ? `<table class="ic-table"><thead><tr><th>Train</th><th>TT</th><th>Expected</th><th>Late</th><th></th></tr></thead><tbody>${body}</tbody></table>${rows.length > 12 ? `<small>+${rows.length - 12} more in the next ${IC_HOURS} hours</small>` : ''}`
+        : `<small>${x.code === 'GDA' && ntes.fresh() ? `None expected in the next ${IC_HOURS} hours.` : liveRefresh.at ? `None in the station feed for the next ${IC_HOURS} hours.` : 'Press Refresh live for trains due here.'}</small>`}</details>`
+  }).join('')
+  const html = `<h3 class="ic-head">Expected at interchange · next ${IC_HOURS} h</h3>${parts}<small class="hint">~ = expected (Loko forecast or timetable + delay). ST and ADI fill on Refresh live; GDA also from NTES every 30 s.</small>`
+  if (box._html !== html) { box.innerHTML = html; box._html = html }
+}
+setInterval(renderInterchange, 5000)
+document.addEventListener('click', e => { const b = e.target.closest('[data-ic-train]'); if (b) pickTrain(b.dataset.icTrain) })
 
 // ---------------------------------------------------------------- delay trail (Section performance)
 const trail = new DelayTrail()

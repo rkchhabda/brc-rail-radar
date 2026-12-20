@@ -1,7 +1,7 @@
 // node --test live-monitor.test.mjs — station feeds (Refresh live).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { delayMinutes, parseStationFeed, parseMapFeed, StationFeeds, refreshAll, LIVE_STATIONS, MAP_ENDPOINT } from './live-monitor.js'
+import { delayMinutes, parseStationFeed, parseMapFeed, StationFeeds, refreshAll, LIVE_STATIONS, MAP_ENDPOINT, interchangeRows } from './live-monitor.js'
 
 const NOW = Date.parse('2026-12-19T21:47:00+05:30')
 const train = (number, live) => ({ number, name: 'T' + number, live_data: { train_no: number, startDate: '19 Dec 2026', last_update_isodate: '2026-12-19T21:46:02+05:30',
@@ -92,4 +92,21 @@ test('one refresh: the live map, then every station once, spaced; stops when the
   const mapBusy = async () => { k++; return { ok: false, status: 429 } }
   const r3 = await refreshAll(new StationFeeds(), { fetchImpl: mapBusy, sleep: async () => {}, now: () => NOW })
   assert.equal(k, 1); assert.equal(r3.mapTrains, null)
+})
+
+test('interchange: expected arrival from the next division, arrived trains kept, departed dropped', () => {
+  const at = h => Date.parse('2026-12-19T' + h + ':00+05:30')
+  const recs = [
+    train('12934', { cur_stn: 'VAPI', scheduled_arrival: '2026-12-19T22:10:00+05:30', scheduled_departure: '2026-12-19T22:15:00+05:30', actArr: '22:25, 19 Dec', actDep: '22:30, 19 Dec', delay_in_arrival: '00:15', last_update_isodate: '2026-12-19T21:40:00+05:30' }),
+    train('22222', { cur_stn: 'ST', arrived: true, scheduled_arrival: '2026-12-19T21:30:00+05:30', scheduled_departure: '2026-12-19T21:50:00+05:30', actArr: '21:38, 19 Dec', actDep: '21:58, 19 Dec', delay_in_arrival: '00:08', last_update_isodate: '2026-12-19T21:45:00+05:30' }),
+    train('33333', { arrived: true, departed: true, last_update_isodate: '2026-12-19T21:45:00+05:30' }),
+    train('44444', { scheduled_arrival: 'Source', scheduled_departure: '2026-12-19T22:30:00+05:30', actArr: '', actDep: '22:30, 19 Dec', delay_in_departure: 'RIGHT TIME' }),
+    train('55555', { scheduled_arrival: '2026-12-20T04:00:00+05:30', scheduled_departure: '2026-12-20T04:05:00+05:30', actArr: '04:00, 20 Dec', actDep: '04:05, 20 Dec' })
+  ]
+  const recsST = parseStationFeed(feed('ST', recs), 'ST', NOW)
+  const rows = interchangeRows(recsST, { now: NOW })
+  assert.deepEqual(rows.map(r => [r.number, r.kind, r.state, r.delay]), [['22222', 'arr', 'arrived', 8], ['12934', 'arr', 'expected', 15], ['44444', 'dep', 'expected', 0]])
+  assert.equal(rows[1].at, at('22:25')); assert.equal(rows[1].tt, at('22:10')); assert.equal(rows[1].cur, 'VAPI')
+  assert.deepEqual(interchangeRows(recsST, { now: NOW, origin: false }).map(r => r.number), ['22222', '12934'])
+  assert.deepEqual(interchangeRows(recsST, { now: NOW, keep: n => n !== '22222' }).map(r => r.number), ['12934', '44444'])
 })
