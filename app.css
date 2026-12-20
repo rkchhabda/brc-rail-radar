@@ -538,3 +538,4 @@ body.page-mode>:not(.page-view):not(script){display:none!important}
 .live-refresh:disabled{opacity:.6;cursor:default}
 .live-refresh-state{font-size:.78rem;opacity:.85;margin:0 .5rem}
 .live-refresh-state.old{color:#fbbf24}
+.timing-table tr.est td{font-style:italic;opacity:.85}

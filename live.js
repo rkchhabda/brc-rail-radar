@@ -2,7 +2,7 @@
 // Loko terms: call only when a person acts; no polling, scraping or server-side automation;
 // at most 4 requests/second. This module therefore has no timers. Each request comes from
 // one click, is cached for 60 s and spaced at least 3 s from the previous one.
-// "Refresh live" (live-monitor.js) reads six station feeds per press, 3.5 s apart, at most once a minute.
+// "Refresh live" (live-monitor.js) reads the live map once and six station feeds, 3.5 s apart, per press, at most once a minute.
 // Automatic refresh needs Loko's written partner approval first (https://loko.devh.in/contact).
 // Reports come from passenger apps (Where Is My Train by default). They are unofficial and
 // never alter the scheduled simulation.
