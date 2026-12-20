@@ -6,7 +6,8 @@ import { DAY, IST_OFFSET, istParts, legState } from './sim.js?v=super1'
 import { isoDate } from './live.js?v=super1'
 
 export const LIVE_API_BASE_URL = 'https://brc-rail-radar.duckdns.org'
-export const POLL_MS = 30_000          // the backend reads NTES every 3 min; 30 s picks each update up quickly
+export const POLL_MS = 30_000          // retry interval when the backend is late or down
+export const BACKEND_CYCLE_MS = 120_000 // the backend reads the NTES boards every 2 min
 export const TIMEOUT_MS = 25_000       // the backend may take 20 s to answer just after it starts
 const FORGET_MS = 90 * 60_000          // a train that left the boards keeps its last delay this long
 const HOLD_MS = 10 * 60_000            // trust "arrived, not departed" this long

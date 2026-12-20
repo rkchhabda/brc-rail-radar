@@ -20,7 +20,7 @@ if (!(Test-Path $buildPy)) {
 }
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage, $release | Out-Null
-foreach ($f in 'app.html','app.css','app.js','sim.js','live.js','live-manager.js','network-config.js','yesterday.js','board-loss.js','daily-report.js','trend.js','pf-chart.js','station.js','live-monitor.js','ntes-live.js','delay-trail.js','exit-distances.json','board-distances.json') { Copy-Item (Join-Path $root $f) $stage }
+foreach ($f in 'app.html','app.css','app.js','sim.js','live.js','live-manager.js','network-config.js','yesterday.js','board-loss.js','daily-report.js','trend.js','pf-chart.js','station.js','live-monitor.js','ntes-live.js','delay-trail.js','live-day.js','exit-distances.json','board-distances.json') { Copy-Item (Join-Path $root $f) $stage }
 & $importPy -B (Join-Path $root 'make_icon.py') (Join-Path $stage 'app.ico')
 if (!$NoData) {
     & $importPy -B (Join-Path $root 'export_snapshot.py') (Join-Path $stage 'snapshot.json')
