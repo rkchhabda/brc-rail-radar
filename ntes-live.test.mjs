@@ -133,3 +133,33 @@ test('requests send nothing about the visitor, and errors are reported', async (
   assert.equal(seen[1].credentials, 'omit')
   await assert.rejects(fetchTrains('https://x.example', async () => ({ ok: false, status: 429 })), /429/)
 })
+
+test('day log: stations passed today join the NTES report with actual times', async () => {
+  const { readLogEvent } = await import('./ntes-live.js')
+  const tr = { '69190': { tr_days: { GDA: 0, ANND: 0 } } }
+  const ev = { trainNumber: '69190', station: 'GDA', status: 'Arrived', scheduledArrival: '2026-12-20T12:40+05:30',
+    actualArrival: '2026-12-20T13:31+05:30', scheduledDeparture: '2026-12-20T12:42+05:30', actualDeparture: null }
+  const v = readLogEvent(ev, tr)
+  assert.equal(v.code, 'GDA'); assert.equal(v.actDep, null)
+  assert.equal(Math.round((v.actArr - v.schArr) / 60000), 51)
+  assert.equal(readLogEvent({ ...ev, actualArrival: null }, tr), null, 'nothing observed yet')
+  assert.equal(readLogEvent({ ...ev, status: 'Cancelled' }, tr), null)
+  assert.equal(readLogEvent({ ...ev, trainNumber: '99999' }, tr), null, 'not in the timetable')
+  // a departure time is only taken once NTES says Departed
+  assert.equal(readLogEvent({ ...ev, actualDeparture: '2026-12-20T13:33+05:30' }, tr).actDep, null)
+  assert.equal(readLogEvent({ ...ev, status: 'Departed', actualDeparture: '2026-12-20T13:33+05:30' }, tr).actDep, Date.parse('2026-12-20T13:33+05:30'))
+
+  const now = Date.parse('2026-12-20T13:47+05:30')
+  const l = new NtesLive()
+  l.add({ lastSuccessfulSync: new Date(now).toISOString(), trains: [{ trainNumber: '69190', lastStation: 'ANND', scheduledArrival: '15:05',
+    delayMinutes: 30, status: 'Expected', updatedAt: '2026-12-20T08:15:00Z' }] }, tr, now)
+  l.addLog({ events: [ev, { ...ev, trainNumber: '69190', station: 'XYZ' }] }, tr)
+  const day = Math.floor((now / 1000 + 19800) / 86400)
+  const rep = l.report('69190', day)
+  assert.deepEqual(rep.rows.map(r => r.code), ['GDA', 'ANND'])
+  assert.equal(rep.rows[0].arrObserved, true); assert.equal(rep.rows[0].delayArr, 51)
+  assert.equal(rep.rows[1].arrObserved, false, 'the forecast stays a forecast')
+  assert.equal(rep.latest.event, 'expected'); assert.equal(rep.delay, 30)
+  assert.equal(l.report('69190', day - 1), null, 'another run date')
+  assert.throws(() => l.addLog({}, tr))
+})

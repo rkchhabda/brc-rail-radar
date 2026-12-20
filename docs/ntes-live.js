@@ -1,5 +1,5 @@
 // Live NTES delays for the public site, from our own backend (github.com/rkchhabda/brc-rail-radar-backend).
-// The backend reads the NTES boards of six stations every 3 minutes. This is not Loko: the rule against
+// The backend reads the NTES boards of eight stations every 2 minutes. This is not Loko: the rule against
 // automatic calls in live.js applies to Loko only.
 // An "Expected" train has a delay but no reported position, so it is never shown as being at that station.
 import { DAY, IST_OFFSET, istParts, legState } from './sim.js?v=super1'
@@ -66,8 +66,45 @@ export function readTrain(t, trains, now = Date.now()) {
     platform: /^[0-9A-Z]{1,3}$/i.test(t.platform ?? '') ? t.platform : null }
 }
 
+// One day-log event (GET /api/events) → an observed station visit, or null. The log keeps full
+// IST date-times, so the run's origin day follows from the timetable day offset of that station.
+export function readLogEvent(e, trains) {
+  const number = e?.trainNumber, code = e?.station, offset = trains[number]?.tr_days?.[code]
+  if (!/^\d{5}$/.test(number ?? '') || !code || offset == null || e.status === 'Cancelled') return null
+  const t = v => { const ms = Date.parse(v ?? ''); return Number.isFinite(ms) ? ms : null }
+  const schArr = t(e.scheduledArrival), schDep = t(e.scheduledDeparture)
+  const actArr = t(e.actualArrival), actDep = e.status === 'Departed' ? t(e.actualDeparture) : null
+  if ((schArr == null && schDep == null) || (actArr == null && actDep == null)) return null
+  return { number, code, start: istParts(schDep ?? schArr).day - offset, schArr, schDep, actArr, actDep }
+}
+
 export class NtesLive {
-  constructor() { this.runs = new Map(); this.sync = 0; this.stale = false; this.matched = 0; this.error = null }
+  constructor() { this.runs = new Map(); this.log = new Map(); this.sync = 0; this.stale = false; this.matched = 0; this.error = null }
+
+  // Arrivals and departures already seen today on the eight boards, so that a train's report keeps the
+  // stations it has passed (the live list only holds its latest board).
+  addLog(payload, trains) {
+    if (!payload || !Array.isArray(payload.events)) throw new Error('Day log could not be read')
+    const next = new Map()
+    for (const e of payload.events) {
+      const v = readLogEvent(e, trains)
+      if (v) (next.get(v.number) || next.set(v.number, []).get(v.number)).push(v)
+    }
+    this.log = next
+  }
+
+  // Observed visits of one dated run: the day log, plus the live list's own arrival/departure.
+  seen(number, day) {
+    const out = new Map()
+    for (const v of this.log.get(number) || []) if (v.start === day) out.set(v.code, v)
+    const r = this.runs.get(number)
+    if (r && r.start === day && (r.arrived || r.departed)) {
+      const old = out.get(r.code)
+      out.set(r.code, { number, code: r.code, start: day, schArr: r.schArr ?? old?.schArr ?? null, schDep: r.schDep ?? old?.schDep ?? null,
+        actArr: r.arrived ? r.actArr : old?.actArr ?? null, actDep: r.departed ? r.actDep : old?.actDep ?? null })
+    }
+    return [...out.values()].sort((a, b) => (a.actDep ?? a.actArr) - (b.actDep ?? b.actArr))
+  }
 
   add(raw, trains, now = Date.now()) {
     if (!raw || !Array.isArray(raw.trains)) throw new Error('Live data could not be read')
@@ -101,8 +138,14 @@ export class NtesLive {
     const latest = r.status === 'Cancelled' ? null : r.departed ? { code: r.code, event: 'departed', at: r.actDep, delay: r.delay }
       : r.arrived ? { code: r.code, event: 'arrived', at: r.actArr, delay: r.delay }
       : { code: r.code, event: 'expected', at: r.stamp, delay: r.delay }
+    // Stations already passed, from the day log (actual times only; the current board's row comes last).
+    const passed = this.seen(number, day).filter(v => v.code !== r.code).map(v => ({ code: v.code, stops: true,
+      schArr: v.schArr ?? undefined, schDep: v.schDep ?? undefined, arr: v.actArr ?? undefined, dep: v.actDep ?? undefined,
+      arrObserved: v.actArr != null, depObserved: v.actDep != null,
+      delayArr: v.actArr != null && v.schArr != null ? Math.round((v.actArr - v.schArr) / MIN) : undefined,
+      delayDep: v.actDep != null && v.schDep != null ? Math.round((v.actDep - v.schDep) / MIN) : undefined }))
     return { number, date: isoDate(day), provider: 'ntes', source: 'NTES', stamp: r.stamp, current: null,
-      cancelled: r.status === 'Cancelled', diverted: false, eta: false, latest, rows: [row], delay: r.delay, next: null }
+      cancelled: r.status === 'Cancelled', diverted: false, eta: false, latest, rows: [...passed, row], delay: r.delay, next: null }
   }
 
   fresh(now = Date.now()) { return this.sync > 0 && now - this.sync < 30 * MIN }
@@ -139,6 +182,13 @@ export function delayedRuns(legs, ms, shift) {
     out.set(n, next)
   }
   return out
+}
+
+export async function fetchDayLog(base, fetchImpl = fetch) {
+  const res = await fetchImpl(base + '/api/events', { signal: AbortSignal.timeout(TIMEOUT_MS),
+    credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
+  if (!res.ok) throw new Error('Day log unavailable (HTTP ' + res.status + ')')
+  return res.json()
 }
 
 export async function fetchTrains(base, fetchImpl = fetch) {

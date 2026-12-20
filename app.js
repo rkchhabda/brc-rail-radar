@@ -9,7 +9,7 @@ import { trainHistory } from './trend.js?v=t1'
 import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS, interchangeRows } from './live-monitor.js?v=lm3'
 import { DelayTrail } from './delay-trail.js?v=d1'
 import { eventsToReport } from './live-day.js?v=ld1'
-import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, delayedRuns, delayedState } from './ntes-live.js?v=n1'
+import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n2'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
 
@@ -372,7 +372,8 @@ function frame(force) {
     const event = report?.old ? null : report?.latest
     const row = event && report.rows.find(r => r.code === event.code && (r.arr === event.at || r.dep === event.at))
     const planned = event?.event === 'departed' ? row?.schDep : row?.schArr
-    const timing = event?.event === 'expected' ? event.code + ' TT ' + fmtTime(report.rows[0].schArr ?? report.rows[0].schDep).slice(0,5) + ' EXP ~' + fmtTime(report.rows[0].arr ?? report.rows[0].dep).slice(0,5)
+    const exp = event?.event === 'expected' && (report.rows.findLast(r => r.code === event.code) || report.rows.at(-1))
+    const timing = exp ? event.code + ' TT ' + fmtTime(exp.schArr ?? exp.schDep).slice(0,5) + ' EXP ~' + fmtTime(exp.arr ?? exp.dep).slice(0,5)
       : event ? (event.code + ' TT ' + (planned ? fmtTime(planned).slice(0,5) : '—') + ' ACT ' + fmtTime(event.at).slice(0,5)) : 'No report'
     const extra = speedLabel(it.n,it.r,speedMode)
     const title = it.n + ' · ' + timing + ' · ' + delayText
@@ -569,7 +570,7 @@ function recordTimingComparison(n, rec) {
 }
 function ntesSummary(report) {
   if (report?.provider !== 'ntes') return ''
-  const r = report.rows[0], ev = report.latest, hm = ms => fmtTime(ms).slice(0, 5)
+  const ev = report.latest, r = (ev && report.rows.findLast(x => x.code === ev.code)) || report.rows.at(-1), hm = ms => fmtTime(ms).slice(0, 5)
   const delay = report.delay == null ? '' : report.delay > 0 ? ` · ${report.delay} min late` : ' · right time'
   const what = report.cancelled ? 'cancelled' : ev.event === 'expected' ? `expected at ${r.code} ~${hm(r.arr ?? r.dep)}` : `${ev.event} ${r.code} ${hm(ev.at)}`
   return `<p class="hint">NTES: <b>${esc(what)}</b>${delay}${r.platform ? ' · platform ' + esc(r.platform) : ''} · updated ${hm(report.stamp)}${report.old ? ' · <b>OLD</b>' : ''}</p>`
@@ -586,7 +587,7 @@ function trainTimingComparison(n) {
   const est = estimateFrom(n, report)
   const estCodes = new Set(est ? est.rows.slice(est.from).map(r => r.code) : [])
   const formatEst = s => s == null ? '—' : '~' + hms(s).slice(0, 5)
-  const estDiff = s => s == null ? '—' : '~' + lateHM(est.delay)
+  const estDiff = s => s == null ? '—' : '~' + lateHM(est.delayAt(s))
   const observed = new Map()
   for (const r of reportRows) observed.set(r.code, observed.has(r.code) ? null : r)
   const formatScheduled = ms => ms == null ? '—' : hms(ms).slice(0, 5)
@@ -604,12 +605,12 @@ function trainTimingComparison(n) {
     const ahead = est && estCodes.has(r.code)
     const run = runs.get(n), onLeg = run && (r.code === run.leg[1] || r.code === run.leg[2]) ? ' now' : ''
     const pass = r.kind === 'pass' ? ' pass' : ''
-    const arrCell = arrActual !== undefined ? [formatActual(arrActual), diff(arrActual, r.arr)] : ahead && r.arr != null ? [formatEst(est.add(r.arr)), estDiff(r.arr)] : ['—', '—']
-    const depCell = depActual !== undefined ? [formatActual(depActual), diff(depActual, r.dep)] : ahead && r.dep != null ? [formatEst(est.add(r.dep)), estDiff(r.dep)] : ['—', '—']
+    const arrCell = arrActual !== undefined ? [formatActual(arrActual), r.arr == null && Number.isFinite(actual.delayArr) ? lateHM(actual.delayArr) : diff(arrActual, r.arr)] : ahead && r.arr != null ? [formatEst(est.add(r.arr)), estDiff(r.arr)] : ['—', '—']
+    const depCell = depActual !== undefined ? [formatActual(depActual), r.dep == null && Number.isFinite(actual.delayDep) ? lateHM(actual.delayDep) : diff(depActual, r.dep)] : ahead && r.dep != null ? [formatEst(est.add(r.dep)), estDiff(r.dep)] : ['—', '—']
     return `<tr class="${stale}${latest}${onLeg}${pass}${ahead && arrActual === undefined && depActual === undefined ? ' est' : ''}"><td><a href="#station=${encodeURIComponent(r.code)}" data-st="${esc(r.code)}">${esc(r.code)}</a></td><td>${formatScheduled(r.arr)}</td><td>${arrCell[0]}</td><td>${arrCell[1]}</td><td>${formatScheduled(r.dep)}</td><td>${depCell[0]}</td><td>${depCell[1]}</td></tr>`
   })
   if (!rows.length) return '<p class="hint">No available station comparison.</p>'
-  return `${ntesSummary(report)}<table class="timing-table"><tr><th>Station</th><th>TT Arr</th><th>Act Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Δ</th></tr>${rows.join('')}</table>${est ? `<p class="hint">~ = timetable time + running delay (${est.delay >= 0 ? '+' : ''}${est.delay} min${est.atNext ? ', near ' + esc(report.latest.code) + ', next timetabled halt ' + esc(est.rows[est.from].code) : (report.provider === 'ntes' ? ' at ' : ' near ') + esc(report.latest.code)}, ${esc(report.source || 'live report')} ${fmtTime(report.stamp).slice(0, 5)}). An estimate, not a reported time.</p>` : ''}${report ? '' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
+  return `${ntesSummary(report)}<table class="timing-table"><tr><th>Station</th><th>TT Arr</th><th>Act Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Δ</th></tr>${rows.join('')}</table>${est ? `<p class="hint">~ = timetable time + running delay (${est.prev ? `${est.prev.delay >= 0 ? '+' : ''}${est.prev.delay} min at ${esc(est.prev.code)}, moving to ` : ''}${est.delay >= 0 ? '+' : ''}${est.delay} min${est.atNext ? ', near ' + esc(report.latest.code) + ', next timetabled halt ' + esc(est.rows[est.from].code) : (report.provider === 'ntes' ? ' at ' : ' near ') + esc(report.latest.code)}, ${esc(report.source || 'live report')} ${fmtTime(report.stamp).slice(0, 5)}). An estimate, not a reported time.</p>` : ''}${report ? '' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
 }
 
 // ---------------------------------------------------------------- live reports (click only)
@@ -1034,8 +1035,20 @@ function estimateFrom(n, report) {
   if (!ev || (ev.event !== 'running' && !fromNtes) || !Number.isFinite(ev.delay)) return null
   const tl = trainTimeline(n)
   if (fromNtes) { // the delay holds from the reported station on, or from the next one after a departure
-    const at = tl.findIndex(r => r.code === ev.code), from = ev.event === 'departed' ? at + 1 : at
-    return at < 0 || from >= tl.length ? null : { from, atNext: false, delay: ev.delay, rows: tl, add: s => s == null ? null : s + ev.delay * 60 }
+    const at = tl.findIndex(r => r.code === ev.code)
+    let from = ev.event === 'departed' ? at + 1 : at, delayAt = () => ev.delay, prev = null
+    if (at < 0 || from >= tl.length) return null
+    // A board passed earlier today (day log): between it and the reported station the delay moves
+    // steadily from the one seen there to the one NTES gives now, so those halts are estimated too.
+    const passed = report.rows.filter(r => r.code !== ev.code && (r.arrObserved || r.depObserved)).at(-1)
+    const pi = passed ? tl.findIndex(r => r.code === passed.code) : -1
+    const d0 = passed?.depObserved ? passed.delayDep : passed?.delayArr
+    const s0 = pi >= 0 ? tl[pi].dep ?? tl[pi].arr : null, s1 = tl[at].arr ?? tl[at].dep
+    if (pi >= 0 && pi < at && Number.isFinite(d0) && s0 != null && s1 != null && s1 > s0) {
+      delayAt = s => s <= s0 ? d0 : s >= s1 ? ev.delay : Math.round(d0 + (ev.delay - d0) * (s - s0) / (s1 - s0))
+      from = pi + 1; prev = { code: passed.code, delay: d0 }
+    }
+    return { from, at: ev.event === 'departed' ? at + 1 : at, atNext: false, delay: ev.delay, prev, rows: tl, delayAt, add: s => s == null ? null : s + delayAt(s) * 60 }
   }
   let i = tl.findIndex(r => r.code === ev.code)
   const atNext = i < 0
@@ -1043,7 +1056,7 @@ function estimateFrom(n, report) {
   // Near a station not in the timetable: the first timetabled halt still ahead at the current delay.
   if (i < 0) { const now = simNow() / 1000 + 19800; i = tl.findIndex(r => (r.arr ?? r.dep) != null && (r.arr ?? r.dep) + ev.delay * 60 >= now) }
   if (i < 0) return null
-  return { from: i, atNext, delay: ev.delay, rows: tl, add: s => s == null ? null : s + ev.delay * 60 }
+  return { from: i, at: i, atNext, delay: ev.delay, prev: null, rows: tl, delayAt: () => ev.delay, add: s => s == null ? null : s + ev.delay * 60 }
 }
 
 // ---------------------------------------------------------------- NTES delays (our backend, public site only)
@@ -1065,6 +1078,8 @@ async function pollNtes() {
   ntesPoll.running = true; ntesPoll.at = Date.now(); ntesPoll.next = Date.now() + POLL_MS
   try { ntes.add(await fetchTrains(NTES_API), data.trains); ntesPoll.next = nextNtesRead(ntes.sync) }
   catch (err) { ntes.error = err?.message || 'unavailable' } // keep the last delays; they age out by themselves
+  // Stations each train has already passed today; same cycle, so one more request per 2 min.
+  try { if (!ntes.error) ntes.addLog(await fetchDayLog(NTES_API), data.trains) } catch { /* keep the last log */ }
   finally { ntesPoll.running = false; recordTrail(); renderInterchange() }
   health(); frame(true)
 }
@@ -2571,8 +2586,8 @@ function renderSupervisor(){
     // Near a station: timetable time there + running delay, shown as ~HH:MM.
     let estimateAt=null
     if(isForecast(event)){
-      const est=estimateFrom(n,report), row=est?.rows[est.from], s=row && (est.atNext || event.event==='expected' ? row.arr ?? row.dep : row.dep ?? row.arr)
-      if(s!=null){ scheduled=(s-19800)*1000; estimateAt=scheduled+est.delay*60000 }
+      const est=estimateFrom(n,report), row=est?.rows[est.at], s=row && (est.atNext || event.event==='expected' ? row.arr ?? row.dep : row.dep ?? row.arr)
+      if(s!=null){ scheduled=(s-19800)*1000; estimateAt=scheduled+est.delayAt(s)*60000 }
     }
     candidates.push({n,key,premium:cls==='premium',delay:diff??(report?.old?report.latest?.delay:null),
       tried:attempts.get(key)||e?.at,blocked:e?.status==='loading'||(report&&!report.old&&(report.cancelled||report.diverted))})
