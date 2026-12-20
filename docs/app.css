@@ -598,3 +598,18 @@ nav#side{width:400px}
 #kpi-pop td.late10{color:#fbbf24}#kpi-pop td.late30{color:#fb923c}#kpi-pop td.late31{color:#f87171;font-weight:700}
 #traffic .kpi-dim{opacity:.13}
 .rv-doc .rv-live{background:#fff7e6;border:1px solid #f0c36d;border-radius:6px;padding:.4rem .6rem;font-size:.88rem}
+/* phones (audit fixes U1–U4) */
+@media(max-width:760px){
+  .kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));order:3;flex-basis:100%;gap:.2rem;margin-left:0}
+  .kpis .kpi{min-width:0;padding:.1rem .15rem}
+  .kpis .kpi small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpis .kpi small{display:block;font-size:.55rem}
+  .kpis .kpi span{font-size:.95rem}
+  body.sidebar-collapsed #side:not(:only-child){width:0;padding:0;border:0;overflow:visible}
+  body.sidebar-collapsed #side-toggle{right:-40px}
+  footer{max-height:none;gap:.35rem;padding:.3rem .45rem}
+  footer label,footer #full{display:none}
+  footer #simtime{font-size:.75rem}
+  #kpi-pop{min-width:0;width:calc(100vw - 1rem);top:auto;bottom:.5rem;max-height:55vh;font-size:.8rem}
+  #kpi-pop .kp-name{display:none}
+}
