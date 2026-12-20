@@ -16,7 +16,8 @@ FILES = ("app.css", "app.js", "sim.js", "live.js", "live-manager.js", "network-c
 KEEP = ("actuals",)  # published daily by build_yesterday.py; kept across site rebuilds
 
 # Stations TrainRadar files under other divisions that the map still needs (see build_public_snapshot).
-BOUNDARY_STATIONS = {"ST", "KBRV", "BJD", "GER"}   # ST and GER are the ST and GER board boundaries
+BOUNDARY_STATIONS = {"ST", "KBRV", "BJD", "GER",          # ST and GER: ST and GER board boundaries
+                     "ABRV", "ARPR", "KADA", "JOBT", "DAKD", "TDRD"}  # MTSI–TDRD: east end of the GDA board
 OUTSIDE = {"VTA", "MAN", "ADI"}                     # beyond GER, towards Ahmedabad: display only
 SPLIT_AT = "GER"
 
