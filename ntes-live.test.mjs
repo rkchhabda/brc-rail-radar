@@ -1,0 +1,135 @@
+// node --test ntes-live.test.mjs — NTES delays from the backend.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { apiBase, LIVE_API_BASE_URL, nearest, readTrain, NtesLive, delayedState, delayedRuns, fetchTrains } from './ntes-live.js'
+import { activeRuns, istParts } from './sim.js'
+import { classifyDelay, boardReading } from './live.js'
+
+const at = s => Date.parse(s + '+05:30')
+const DAY0 = istParts(at('2026-12-20T12:00')).day
+const trains = { 12951: { tr_days: { ST: 0, BRC: 0 } }, 12834: { tr_days: { BH: 2, BRC: 2 } } }
+const now = at('2026-12-20T21:52')
+const row = x => ({ trainNumber: '12951', trainName: 'RAJDHANI', lastStation: 'BRC', scheduledArrival: '21:40', actualArrival: null,
+  scheduledDeparture: '21:50', actualDeparture: null, delayMinutes: 20, platform: '1', status: 'Expected', source: 'ntes',
+  updatedAt: new Date(now).toISOString(), ...x })
+const feed = (...t) => ({ lastSuccessfulSync: new Date(now).toISOString(), stale: false, count: t.length, trains: t })
+const load = (...t) => { const l = new NtesLive(); l.add(feed(...t), trains, now); return l }
+// ST 20:40 → BRC 21:40, ten minutes' halt, → ANND 22:20
+const leg = (a, b, s, e, dwell) => ['12951', a, b, s * 60, e * 60, dwell * 60, 127, 1, a + '-' + b, '', '', '', 'halt', 'TR']
+const legs = [leg('ST', 'BRC', 1240, 1300, 10), leg('BRC', 'ANND', 1310, 1340, 0)]
+
+test('the API address can be local or off, and nothing else', () => {
+  assert.equal(apiBase(''), LIVE_API_BASE_URL)
+  assert.equal(apiBase('?api=off'), null)
+  assert.equal(apiBase('?api=http://localhost:8000/x'), 'http://localhost:8000')
+  assert.equal(apiBase('?api=http://127.0.0.1:8000'), 'http://127.0.0.1:8000')
+  for (const bad of ['https://evil.example', 'http://localhost.evil.example', 'javascript:alert(1)', 'nonsense'])
+    assert.equal(apiBase('?api=' + encodeURIComponent(bad)), LIVE_API_BASE_URL)
+})
+
+test('clock times take the nearest day', () => {
+  assert.equal(nearest(23 * 60 + 50, at('2026-12-21T00:05')), at('2026-12-20T23:50'))
+  assert.equal(nearest(5, at('2026-12-20T23:55')), at('2026-12-21T00:05'))
+})
+
+test('an expected train has a delay but is not reported at the station', () => {
+  const r = load(row()).report('12951', DAY0)
+  assert.deepEqual(r.latest, { code: 'BRC', event: 'expected', at: now, delay: 20 })
+  assert.equal(r.current, null)
+  assert.equal(r.rows[0].arrObserved, false)
+  assert.equal(r.rows[0].depObserved, false)
+  assert.equal(r.rows[0].arr, at('2026-12-20T22:00'))
+  assert.equal(classifyDelay(r), 'late-30')
+})
+
+test('arrived and departed trains carry real times', () => {
+  const a = load(row({ status: 'Arrived', actualArrival: '21:48', delayMinutes: 8 })).report('12951', DAY0)
+  assert.deepEqual(a.latest, { code: 'BRC', event: 'arrived', at: at('2026-12-20T21:48'), delay: 8 })
+  assert.equal(a.rows[0].depObserved, false)
+  const d = load(row({ status: 'Departed', actualArrival: '21:48', actualDeparture: '21:51', delayMinutes: 8 })).report('12951', DAY0)
+  assert.deepEqual(d.latest, { code: 'BRC', event: 'departed', at: at('2026-12-20T21:51'), delay: 1 })
+})
+
+test('the run date allows for long delays, midnight and multi-day journeys', () => {
+  const stamp = at('2026-12-20T02:10')
+  const t = readTrain(row({ trainNumber: '12834', lastStation: 'BH', scheduledArrival: '23:39', scheduledDeparture: '23:41',
+    delayMinutes: 236, updatedAt: new Date(stamp).toISOString() }), trains, stamp)
+  assert.equal(t.schArr, at('2026-12-19T23:39'))
+  assert.equal(t.start, DAY0 - 1 - 2)
+  const over = readTrain(row({ scheduledArrival: '23:58', scheduledDeparture: '00:03', delayMinutes: 0, updatedAt: new Date(at('2026-12-20T23:50')).toISOString() }), trains, at('2026-12-20T23:50'))
+  assert.equal(over.schDep, at('2026-12-21T00:03'))
+})
+
+test('unusable rows fall back to the timetable', () => {
+  for (const bad of [{ trainNumber: '99999' }, { lastStation: 'GDA' }, { delayMinutes: null }, { status: 'Lost' }, { updatedAt: 'x' },
+    { scheduledArrival: null, scheduledDeparture: null }, { scheduledArrival: '25:00', scheduledDeparture: null },
+    { delayMinutes: 0, scheduledArrival: '21:20', scheduledDeparture: '21:25' }]) // expected time long past
+    assert.equal(readTrain(row(bad), trains, now), null, JSON.stringify(bad))
+  assert.equal(readTrain(null, trains, now), null)
+  assert.throws(() => new NtesLive().add({}, trains))
+})
+
+test('cancelled trains are marked and never moved', () => {
+  const l = load(row({ status: 'Cancelled', delayMinutes: null }))
+  assert.equal(l.report('12951', DAY0).cancelled, true)
+  assert.equal(l.shift('12951', now), null)
+})
+
+test('a report belongs to one run date', () => assert.equal(load(row()).report('12951', DAY0 - 1), null))
+
+test('a late train is drawn where the timetable had it that many minutes ago', () => {
+  const l = load(row()), shift = n => l.shift(n, now)
+  const late = delayedRuns(legs, at('2026-12-20T21:30'), shift).get('12951')
+  assert.equal(late.leg[2], 'BRC')
+  assert.ok(Math.abs(late.f - 0.5) < 1e-9)   // 21:30 less 20 min = 21:10, half way
+  assert.equal(late.delay, 20)
+  // 22:30: the timetable has finished, the late train is still running.
+  const day = istParts(at('2026-12-20T22:30'))
+  assert.equal(activeRuns(legs, day.day, day.tod).size, 0)
+  assert.equal(delayedRuns(legs, at('2026-12-20T22:30'), shift).get('12951').leg[2], 'ANND')
+})
+
+test('without live data the result is exactly the timetable', () => {
+  const snap = JSON.parse(readFileSync(new URL('./docs/snapshot.json', import.meta.url)))
+  for (const t of ['2026-12-20T00:01', '2026-12-20T08:30', '2026-12-20T23:59']) {
+    const { day, tod } = istParts(at(t)), plain = activeRuns(snap.legs, day, tod), ours = delayedRuns(snap.legs, at(t), () => null)
+    assert.equal(ours.size, plain.size)
+    for (const [n, r] of plain) assert.deepEqual(ours.get(n), r)
+  }
+})
+
+test('a train reported at a platform is held there until it departs', () => {
+  const l = load(row({ status: 'Arrived', actualArrival: '21:40', delayMinutes: 0 })), run = l.shift('12951', now)
+  assert.deepEqual([delayedState(legs[1], now, run).f, delayedState(legs[1], now, run).halted], [0, true])
+  assert.equal(delayedState(legs[1], now + 15 * 60_000, run).halted, false)
+})
+
+test("another day's run of the same number keeps its own timetable", () => {
+  const run = { ...load(row()).shift('12951', now), start: DAY0 - 1 }
+  assert.equal(delayedState(legs[0], at('2026-12-20T21:10'), run).delay, undefined)
+})
+
+test('a train that leaves the boards keeps its delay for 90 minutes', () => {
+  const l = load(row({ status: 'Departed', actualArrival: '21:48', actualDeparture: '21:51' }))
+  l.add(feed(), trains, now + 60 * 60_000)
+  assert.ok(l.shift('12951', now + 60 * 60_000))
+  l.add(feed(), trains, now + 91 * 60_000)
+  assert.equal(l.shift('12951', now + 91 * 60_000), null)
+})
+
+test('the station board shows NTES expected times as expected, not actual', () => {
+  const r = load(row()).report('12951', DAY0)
+  const e = { number: '12951', origin: DAY0, type: 'arr', abs: DAY0 * 86400 + 1300 * 60 }
+  const b = boardReading(e, 'BRC', undefined, r, now)
+  assert.equal(b.expected, at('2026-12-20T22:00'))
+  assert.equal(b.actual, undefined)
+})
+
+test('requests send nothing about the visitor, and errors are reported', async () => {
+  let seen
+  await fetchTrains('https://x.example', async (url, o) => { seen = [url, o]; return { ok: true, json: async () => feed() } })
+  assert.equal(seen[0], 'https://x.example/api/trains')
+  assert.equal(seen[1].credentials, 'omit')
+  await assert.rejects(fetchTrains('https://x.example', async () => ({ ok: false, status: 429 })), /429/)
+})
