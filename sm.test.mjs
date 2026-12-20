@@ -1,9 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   LIVE_API_BASE_URL, STATIONS,
   apiBase, classifyDelay, effectiveTimes,
   filterStationBoard, filterApproaching, lookupTrains,
+  buildStationCatalog, filterCatalog, buildStationSchedule,
+  projectWaysideBoard, nearestAnchors,
   saveCache, loadCache,
 } from './sm/sm-core.js'
 
@@ -91,4 +94,62 @@ test('sm: saveCache and loadCache support offline fallback safely', () => {
   assert.equal(loaded.payload.trains.length, sampleTrains.length)
   store.set('brc-sm-trains-cache-v1', '{broken json')
   assert.equal(loadCache(storage), null)
+})
+
+test('sm: loads all 94+ BRC stations from snapshot.json and supports instant search', () => {
+  const snap = JSON.parse(readFileSync('./docs/snapshot.json', 'utf8'))
+  const catalog = buildStationCatalog(snap)
+  assert.ok(catalog.length >= 94, `expected >= 94 stations, got ${catalog.length}`)
+  assert.equal(catalog.filter(s => s.isAnchor).length, 8)
+  assert.ok(filterCatalog(catalog, 'AKV').some(s => s.code === 'AKV'))
+  assert.ok(filterCatalog(catalog, 'drl').some(s => s.code === 'DRL'))
+  assert.ok(filterCatalog(catalog, 'godhra').some(s => s.code === 'GDA'))
+  assert.equal(filterCatalog(catalog, 'zzzz-no-such-station').length, 0)
+})
+
+test('sm: wayside board projects live ETA/ETD and separates stopping vs passing trains', () => {
+  const snap = {
+    stations: {
+      BRC: [73.18, 22.31, 'Vadodara', 0, 'Surat – Bharuch – Vadodara'],
+      AKV: [73.00, 21.62, 'Ankleshwar', 0, 'Surat – Bharuch – Vadodara'],
+      BH:  [72.99, 21.70, 'Bharuch', 0, 'Surat – Bharuch – Vadodara'],
+      ST:  [72.83, 21.20, 'Surat', 0, 'Surat – Bharuch – Vadodara'],
+      GDA: [73.61, 22.77, 'Godhra', 0, 'Vadodara – Godhra'],
+    },
+    trains: {
+      '19020': { name: 'HW BDTS EXP', category: 'Mail/Express' },
+      '12951': { name: 'RAJDHANI EXP', category: 'Superfast' },
+      '59124': { name: 'PASSENGER', category: 'Passenger' },
+    },
+    legs: [
+      ['19020', 'BH', 'AKV', 57120, 57660, 120, 127, 1, 'AKV-BH', '', '', '', 'halt', 'TR'],
+      ['12951', 'BH', 'AKV', 54000, 54600, 0,   127, 1, 'AKV-BH', '', '', '', 'pass', 'TR'],
+      ['59124', 'AKV', 'ST', 59000, 61000, 0,   127, 1, 'AKV-ST', '', '', '', 'halt', 'TR'],
+    ],
+  }
+  const sched = buildStationSchedule(snap, 'AKV', 127)
+  assert.equal(sched.length, 3)
+  const live = [
+    { trainNumber: '19020', trainName: 'HW BDTS EXP', lastStation: 'BH', status: 'Expected', delayMinutes: 15 },
+  ]
+  const all = projectWaysideBoard(sched, live, 'all')
+  assert.equal(all.length, 3)
+  const t19020 = all.find(r => r.trainNumber === '19020')
+  assert.equal(t19020.boardMode, 'projected')
+  assert.equal(t19020.expectedArrival, '16:16')
+  assert.equal(t19020.expectedDeparture, '16:18')
+  assert.equal(t19020.isPass, false)
+
+  const stopping = projectWaysideBoard(sched, live, 'stopping')
+  assert.deepEqual(stopping.map(r => r.trainNumber), ['19020', '59124'])
+  const passing = projectWaysideBoard(sched, live, 'passing')
+  assert.deepEqual(passing.map(r => r.trainNumber), ['12951'])
+  assert.equal(passing[0].boardMode, 'schedule')
+  const delayed = projectWaysideBoard(sched, live, 'delayed')
+  assert.deepEqual(delayed.map(r => r.trainNumber), ['19020'])
+
+  const anchors = nearestAnchors(snap, 'AKV')
+  assert.equal(anchors[0], 'BRC')
+  assert.ok(anchors.slice(0, 3).includes('BH'))
+  assert.ok(anchors.slice(0, 3).includes('ST'))
 })

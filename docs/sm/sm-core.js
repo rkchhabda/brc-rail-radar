@@ -1,7 +1,8 @@
 // Pure, DOM-free logic for the Station Master Mobile PWA (unit-testable with node --test).
 
 export const LIVE_API_BASE_URL = 'https://brc-rail-radar.duckdns.org'
-export const STATIONS = ['BRC', 'ANND', 'BH', 'GDA', 'PRTN', 'EKNR', 'ST', 'ADI']
+export const ANCHOR_STATIONS = ['BRC', 'ANND', 'BH', 'GDA', 'PRTN', 'EKNR', 'ST', 'ADI']
+export const STATIONS = ANCHOR_STATIONS
 export const STATION_NAMES = {
   BRC: 'Vadodara',
   ANND: 'Anand',
@@ -36,6 +37,14 @@ export function clockMinutes(hhmm) {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null
 }
 
+export function secToHHMM(sec) {
+  if (!Number.isFinite(sec)) return null
+  const totalMin = ((Math.floor(sec / 60) % 1440) + 1440) % 1440
+  const h = String(Math.floor(totalMin / 60)).padStart(2, '0')
+  const m = String(totalMin % 60).padStart(2, '0')
+  return `${h}:${m}`
+}
+
 export function addMinutes(hhmm, delta) {
   const base = clockMinutes(hhmm)
   if (base == null || !Number.isFinite(delta)) return null
@@ -43,6 +52,13 @@ export function addMinutes(hhmm, delta) {
   const h = String(Math.floor(total / 60)).padStart(2, '0')
   const m = String(total % 60).padStart(2, '0')
   return `${h}:${m}`
+}
+
+export function istWeekdayBit(ms = Date.now()) {
+  const istDay = Math.floor((ms / 1000 + 19800) / 86400)
+  // 1970-01-01 was Thursday (4)
+  const dow = ((istDay + 4) % 7 + 7) % 7
+  return 1 << dow
 }
 
 export function classifyDelay(train) {
@@ -98,7 +114,7 @@ export function filterApproaching(trains, myStation, filterStation = 'ALL') {
   const list = (trains || []).filter(t => {
     if (!t || t.lastStation === myStation) return false
     if (filterStation !== 'ALL' && t.lastStation !== filterStation) return false
-    return STATIONS.includes(t.lastStation)
+    return ANCHOR_STATIONS.includes(t.lastStation)
   })
   return sortByEffectiveTime(list)
 }
@@ -107,6 +123,147 @@ export function lookupTrains(trains, query) {
   const q = String(query ?? '').replace(/\D/g, '')
   if (!q) return []
   return sortByEffectiveTime((trains || []).filter(t => String(t?.trainNumber || '').includes(q)))
+}
+
+// ---------- All-station catalog & anchor-projected wayside board ----------
+
+export function buildStationCatalog(snapshot) {
+  const map = snapshot?.stations || {}
+  const anchorSet = new Set(ANCHOR_STATIONS)
+  return Object.entries(map)
+    .map(([code, meta]) => ({
+      code,
+      name: Array.isArray(meta) ? String(meta[2] || code) : code,
+      section: Array.isArray(meta) ? String(meta[4] || 'Other') : 'Other',
+      isAnchor: anchorSet.has(code),
+    }))
+    .sort((a, b) => a.code.localeCompare(b.code))
+}
+
+export function filterCatalog(catalog, query) {
+  const q = String(query ?? '').trim().toLowerCase()
+  if (!q) return catalog
+  return catalog.filter(s =>
+    s.code.toLowerCase().includes(q) ||
+    s.name.toLowerCase().includes(q) ||
+    s.section.toLowerCase().includes(q)
+  )
+}
+
+// Build scheduled stops and run-through passes for any station from snapshot.json legs.
+export function buildStationSchedule(snapshot, stationCode, weekdayBit = null) {
+  const legs = snapshot?.legs || []
+  const trainsMeta = snapshot?.trains || {}
+  const byTrain = new Map()
+
+  for (const l of legs) {
+    const [num, from, to, depSec, arrSec, dwell, mask, , , , , , kind] = l
+    if (weekdayBit != null && mask != null && !(mask & weekdayBit)) continue
+    if (from !== stationCode && to !== stationCode) continue
+
+    let row = byTrain.get(num)
+    if (!row) {
+      const meta = trainsMeta[num] || {}
+      row = {
+        trainNumber: num,
+        trainName: meta.name || '',
+        category: meta.category || '',
+        arrSec: null,
+        depSec: null,
+        isPass: false,
+        fromStation: null,
+        toStation: null,
+      }
+      byTrain.set(num, row)
+    }
+
+    if (to === stationCode) {
+      row.arrSec = arrSec
+      row.fromStation = from
+      if (kind === 'pass') {
+        row.isPass = true
+        row.depSec = arrSec
+      } else if (dwell > 0 && row.depSec == null) {
+        row.depSec = arrSec + dwell
+      }
+    }
+    if (from === stationCode) {
+      row.depSec = depSec
+      row.toStation = to
+      if (kind === 'pass' && row.arrSec == null) {
+        row.isPass = true
+        row.arrSec = depSec
+      }
+    }
+  }
+
+  return [...byTrain.values()].map(r => ({
+    trainNumber: r.trainNumber,
+    trainName: r.trainName,
+    category: r.category,
+    isPass: r.isPass,
+    scheduledArrival: r.arrSec != null ? secToHHMM(r.arrSec) : null,
+    scheduledDeparture: r.depSec != null ? secToHHMM(r.depSec) : null,
+    fromStation: r.fromStation,
+    toStation: r.toStation,
+  }))
+}
+
+// Cross-reference a wayside station's static schedule against live /api/trains delays.
+export function projectWaysideBoard(scheduleRows, liveTrains, filter = 'all') {
+  const liveByNum = new Map()
+  for (const t of liveTrains || []) {
+    if (t?.trainNumber) liveByNum.set(t.trainNumber, t)
+  }
+
+  const projected = (scheduleRows || []).map(s => {
+    const live = liveByNum.get(s.trainNumber)
+    const hasLive = !!live
+    const delay = hasLive && Number.isFinite(live.delayMinutes) ? live.delayMinutes : null
+    const eta = s.scheduledArrival && delay != null ? addMinutes(s.scheduledArrival, delay) : null
+    const etd = s.scheduledDeparture && delay != null ? addMinutes(s.scheduledDeparture, delay) : null
+
+    return {
+      trainNumber: s.trainNumber,
+      trainName: live?.trainName || s.trainName,
+      category: s.category,
+      isPass: !!s.isPass,
+      scheduledArrival: s.scheduledArrival,
+      scheduledDeparture: s.scheduledDeparture,
+      expectedArrival: eta,
+      expectedDeparture: etd,
+      actualArrival: null,
+      actualDeparture: null,
+      delayMinutes: delay,
+      status: hasLive ? (live.status || 'Expected') : 'Scheduled',
+      platform: live?.platform || null,
+      lastStation: hasLive ? live.lastStation : null,
+      boardMode: hasLive ? 'projected' : 'schedule',
+    }
+  })
+
+  const filtered = projected.filter(r => {
+    if (filter === 'stopping') return !r.isPass
+    if (filter === 'passing') return r.isPass
+    if (filter === 'delayed') return Number.isFinite(r.delayMinutes) && r.delayMinutes > 0 && r.status !== 'Cancelled'
+    return true
+  })
+
+  return sortByEffectiveTime(filtered)
+}
+
+// Return anchor stations ordered by relevance (same section first, then adjacent links).
+export function nearestAnchors(snapshot, stationCode) {
+  const st = snapshot?.stations || {}
+  const targetSection = st[stationCode]?.[4] || ''
+  const sameSection = []
+  const others = []
+  for (const code of ANCHOR_STATIONS) {
+    if (code === stationCode) continue
+    if (targetSection && st[code]?.[4] === targetSection) sameSection.push(code)
+    else others.push(code)
+  }
+  return [...sameSection, ...others]
 }
 
 export function saveCache(storage, payload, savedAt = Date.now()) {

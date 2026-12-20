@@ -2,7 +2,7 @@
 // Caches the sm/ app shell for instant startup on weak station networks.
 // API calls to brc-rail-radar.duckdns.org are strictly network-only/network-first (never cached by SW).
 
-const SHELL_CACHE = 'brc-sm-shell-v1'
+const SHELL_CACHE = 'brc-sm-shell-v2'
 const API_HOST = 'brc-rail-radar.duckdns.org'
 const SHELL_ASSETS = [
   './',
