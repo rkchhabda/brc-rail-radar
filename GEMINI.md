@@ -28,7 +28,7 @@ Plan and decisions: "BRC Division punctuality monitoring plan" (Claude Doc kept 
 - Track distances come from TrainRadar 738838a5 via build_exit_distances.py (OpenStreetMap,
   ODbL). Keep the credit in docs/DATA-LICENCE.txt.
 - Never present an estimate as an actual. NR is never counted as right time.
-- Loko live data only on a person's click (Loko's terms: "use the API when a person is doing something"; no repeated or automated calls). "Refresh live" reads the six station feeds in live-monitor.js once per press, 3.5 s apart, at most once a minute. No timers or auto-refresh that call Loko unless Loko gives written partner approval (https://loko.devh.in/contact); record it in DECISIONS first.
+- Loko live data only on a person's click (Loko's terms: "use the API when a person is doing something"; no repeated or automated calls). "Refresh live" reads the live map once and the six station feeds in live-monitor.js per press, 3.5 s apart, at most once a minute. No timers or auto-refresh that call Loko unless Loko gives written partner approval (https://loko.devh.in/contact); record it in DECISIONS first.
 - No caution-order or level-crossing data in the repo or the app.
 - Never commit .xlsx, .pdf, .sqlite or anything from the parent folder.
 - ICMS exports (platform occupation charts in "PF OCCUPATION", anything headed "ICMS") stay on the PCs. The station view reads them in the browser (pf-chart.js) and keeps them in localStorage only. Never convert them into a file in the repo, a test fixture or docs/; tests use made-up chart lines.

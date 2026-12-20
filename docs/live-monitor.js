@@ -1,11 +1,14 @@
-// Live position and delay of every train in the division from Loko station feeds.
-// One "Refresh live" press reads the station feed of each station below, a few seconds apart:
-// each feed lists the trains due there in the next hours with current location, delay and platform.
+// Live position and delay of every train in the division from Loko.
+// One "Refresh live" press reads the national live map (one request: every running train with current and
+// next station, delay and speed), then the station feed of each station below, a few seconds apart, for
+// actual arrival/departure times and platforms there.
 // Loko asks that the API is called only when a person acts, so there is no timer here.
 import { PROVIDER, isoDate, stationTime } from './live.js?v=super1'
 
 export const LIVE_STATIONS = ['ST', 'BH', 'BRC', 'ANND', 'ND', 'GDA']
 export const STATION_ENDPOINT = 'https://lokox.devh.in/api/v1/station/live'
+export const MAP_ENDPOINT = 'https://lokox.devh.in/api/v1/live/map'
+const MAP_MAX_AGE_MS = 30 * 60_000
 export const FEED_HOURS = 3
 export const SPACING_MS = 3_500        // between the station requests of one refresh
 export const MIN_INTERVAL_MS = 60_000  // Loko caches live data for about a minute
@@ -52,8 +55,30 @@ export function parseStationFeed(raw, code, now = Date.now()) {
   return out
 }
 
+// The live map: [number, ?, ?, lat, lon, bearing, delay min, ?, ?, current stn, km, next stn, km, speed km/h],
+// with meta.observedAtMs[i] the time of each train's reading. Keeps trains for which keep(current, next) is true.
+export function parseMapFeed(raw, keep = () => true, now = Date.now()) {
+  const rows = raw?.data, seen = raw?.meta?.observedAtMs
+  if (raw?.success === false || !Array.isArray(rows)) throw new Error('Live map response could not be verified')
+  const fallback = Date.parse(raw?.meta?.timestamp)
+  const out = new Map()
+  rows.forEach((t, i) => {
+    if (!Array.isArray(t) || !/^\d{5}$/.test(t[0] || '')) return
+    const cur = /^[A-Z0-9]{1,6}$/.test(t[9] || '') ? t[9] : null, next = /^[A-Z0-9]{1,6}$/.test(t[11] || '') ? t[11] : null
+    const delay = Number.isFinite(t[6]) ? Math.round(t[6]) : null
+    const stamp = Number.isFinite(seen?.[i]) ? seen[i] : fallback
+    if (!cur || delay == null || !Number.isFinite(stamp) || stamp > now + 120_000 || now - stamp > MAP_MAX_AGE_MS || !keep(cur, next)) return
+    const rec = { number: t[0], cur, next, delay, stamp, speed: Number.isFinite(t[13]) ? Math.round(t[13]) : null,
+      lat: Number.isFinite(t[3]) ? t[3] : null, lon: Number.isFinite(t[4]) ? t[4] : null }
+    const had = out.get(t[0])
+    if (!had || rec.stamp > had.stamp) out.set(t[0], rec)
+  })
+  return out
+}
+
 export class StationFeeds {
-  constructor() { this.byTrain = new Map(); this.stations = new Map() }
+  constructor() { this.byTrain = new Map(); this.stations = new Map(); this.map = new Map(); this.mapAt = 0 }
+  addMap(records, at = Date.now()) { this.map = records; this.mapAt = at }
   add(code, records, at = Date.now()) {
     this.stations.set(code, { at, trains: records.length })
     for (const s of records) {
@@ -65,13 +90,17 @@ export class StationFeeds {
   }
   prune(now = Date.now()) {
     for (const [k, e] of this.byTrain) if (Object.values(e.at).every(s => now - s.stamp > KEEP_MS)) this.byTrain.delete(k)
+    for (const [k, m] of this.map) if (now - m.stamp > MAP_MAX_AGE_MS) this.map.delete(k)
   }
-  get size() { return this.byTrain.size }
+  get size() { return new Set([...this.map.keys(), ...[...this.byTrain.values()].map(e => e.number)]).size }
 
   // A report in the same shape as a live train report (live.js readLive), so the views can use either.
   report(number, start, now = Date.now()) {
     const e = this.byTrain.get(number + '|' + start)
-    if (!e) return null
+    const m = this.map.get(number)
+    const mapRunning = m && now - m.stamp <= MAP_MAX_AGE_MS ? { code: m.cur, event: 'running', at: m.stamp, delay: m.delay, next: m.next, speed: m.speed } : null
+    if (!e) return mapRunning ? { number, date: isoDate(start), provider: PROVIDER, source: 'live map', stamp: m.stamp, current: m.cur,
+      cancelled: false, diverted: false, eta: false, latest: mapRunning, rows: [], delay: m.delay, next: m.next, speed: m.speed } : null
     const recs = Object.values(e.at)
     const fresh = recs.reduce((a, b) => b.stamp > a.stamp ? b : a)
     const rows = recs.map(s => ({ code: s.station, stops: true, schArr: s.schArr ?? undefined, schDep: s.schDep ?? undefined,
@@ -84,9 +113,13 @@ export class StationFeeds {
     const lastActual = events.sort((a, b) => b.at - a.at)[0]
     const delay = fresh.departed ? fresh.delayDep : fresh.delayArr ?? fresh.delayDep
     const running = fresh.cur && Number.isFinite(delay) ? { code: fresh.cur, event: 'running', at: fresh.stamp, delay } : null
-    const latest = lastActual && (!running || lastActual.code === running.code || lastActual.at >= fresh.stamp - 60_000) ? lastActual : running || lastActual || null
-    return { number, date: isoDate(start), provider: PROVIDER, source: 'station feed', stamp: fresh.stamp, current: fresh.cur,
-      cancelled: fresh.cancelled, diverted: fresh.diverted, eta: false, latest, rows, delay }
+    let latest = lastActual && (!running || lastActual.code === running.code || lastActual.at >= fresh.stamp - 60_000) ? lastActual : running || lastActual || null
+    let stamp = fresh.stamp, current = fresh.cur, runDelay = delay, source = 'station feed'
+    if (mapRunning && m.stamp > fresh.stamp && (!lastActual || lastActual.at < m.stamp - 60_000)) {
+      latest = mapRunning; stamp = m.stamp; current = m.cur; runDelay = m.delay; source = 'live map + station feed'
+    }
+    return { number, date: isoDate(start), provider: PROVIDER, source, stamp, current,
+      cancelled: fresh.cancelled, diverted: fresh.diverted, eta: false, latest, rows, delay: runDelay, next: m?.next ?? null, speed: m?.speed ?? null }
   }
 }
 
@@ -101,16 +134,28 @@ export async function fetchStationFeed(code, fetchImpl = fetch, now = Date.now()
   return parseStationFeed(await res.json(), code, now)
 }
 
-// One refresh: every station once, spaced. Stops early if the service says it is busy.
-export async function refreshAll(feeds, { fetchImpl = fetch, sleep = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now(), onProgress = () => {} } = {}) {
+export async function fetchMapFeed(keep, fetchImpl = fetch, now = Date.now()) {
+  const res = await fetchImpl(MAP_ENDPOINT, { signal: AbortSignal.timeout(20_000), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
+  if (res.status === 429) throw Object.assign(new Error('Live service is busy (rate limited)'), { busy: true })
+  if (!res.ok) throw new Error('Live map unavailable (HTTP ' + res.status + ')')
+  return parseMapFeed(await res.json(), keep, now)
+}
+
+export const REFRESH_STEPS = 1 + LIVE_STATIONS.length
+
+// One refresh: the live map, then every station once, spaced. Stops early if the service says it is busy.
+export async function refreshAll(feeds, { keep, fetchImpl = fetch, sleep = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now(), onProgress = () => {} } = {}) {
   const problems = []
-  let done = 0
+  let done = 0, mapTrains = null
+  try { const m = await fetchMapFeed(keep, fetchImpl, now()); feeds.addMap(m, now()); mapTrains = m.size }
+  catch (err) { problems.push(err.message); if (err.busy) { feeds.prune(now()); return { done, mapTrains, problems } } }
+  onProgress(1, REFRESH_STEPS)
   for (const [i, code] of LIVE_STATIONS.entries()) {
-    if (i) await sleep(SPACING_MS)
+    await sleep(SPACING_MS)
     try { feeds.add(code, await fetchStationFeed(code, fetchImpl, now()), now()); done++ }
     catch (err) { problems.push(err.message); if (err.busy) break }
-    onProgress(i + 1, LIVE_STATIONS.length)
+    onProgress(i + 2, REFRESH_STEPS)
   }
   feeds.prune(now())
-  return { done, problems }
+  return { done, mapTrains, problems }
 }

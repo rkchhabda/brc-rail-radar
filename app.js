@@ -6,7 +6,7 @@ import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yeste
 import { context as lossContext, boardLoss, boardTable, boardTrains, netIndex } from './board-loss.js?v=b1'
 import { buildDailyReport, buildDailyReportCSV, BAND_LABEL } from './daily-report.js?v=d1'
 import { trainHistory } from './trend.js?v=t1'
-import { StationFeeds, refreshAll, LIVE_STATIONS, MIN_INTERVAL_MS } from './live-monitor.js?v=lm1'
+import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS } from './live-monitor.js?v=lm2'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
 
@@ -533,6 +533,10 @@ function trainTimingComparison(n) {
   if (live && selectedDays.has(n) && selectedDays.get(n) !== suggestedRunDay(n).day)
     return '<p>Different run date selected. See the dated report in the sidebar.</p>'
   const reportRows = report?.rows || []
+  const est = estimateFrom(n, report)
+  const estCodes = new Set(est ? est.rows.slice(est.from).map(r => r.code) : [])
+  const formatEst = s => s == null ? '—' : '~' + hms(s).slice(0, 5)
+  const estDiff = s => s == null ? '—' : '~' + (est.delay === 0 ? 'RT' : (est.delay > 0 ? '+' : '') + est.delay + 'm')
   const observed = new Map()
   for (const r of reportRows) observed.set(r.code, observed.has(r.code) ? null : r)
   const formatScheduled = ms => ms == null ? '—' : hms(ms).slice(0, 5)
@@ -548,10 +552,13 @@ function trainTimingComparison(n) {
     const depActual = actual?.depObserved ? actual.dep : undefined
     const stale = report?.old ? ' stale' : ''
     const latest = report?.latest?.code === r.code ? ' latest' : ''
-    return `<tr class="${stale}${latest}"><td>${esc(r.code)}</td><td>${formatScheduled(r.arr)}</td><td>${formatActual(arrActual)}</td><td>${diff(arrActual, r.arr)}</td><td>${formatScheduled(r.dep)}</td><td>${formatActual(depActual)}</td><td>${diff(depActual, r.dep)}</td></tr>`
+    const ahead = est && estCodes.has(r.code)
+    const arrCell = arrActual !== undefined ? [formatActual(arrActual), diff(arrActual, r.arr)] : ahead && r.arr != null ? [formatEst(est.add(r.arr)), estDiff(r.arr)] : ['—', '—']
+    const depCell = depActual !== undefined ? [formatActual(depActual), diff(depActual, r.dep)] : ahead && r.dep != null ? [formatEst(est.add(r.dep)), estDiff(r.dep)] : ['—', '—']
+    return `<tr class="${stale}${latest}${ahead && arrActual === undefined && depActual === undefined ? ' est' : ''}"><td>${esc(r.code)}</td><td>${formatScheduled(r.arr)}</td><td>${arrCell[0]}</td><td>${arrCell[1]}</td><td>${formatScheduled(r.dep)}</td><td>${depCell[0]}</td><td>${depCell[1]}</td></tr>`
   })
   if (!rows.length) return '<p class="hint">No available station comparison.</p>'
-  return `<table class="timing-table"><tr><th>Station</th><th>TT Arr</th><th>Act Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Δ</th></tr>${rows.join('')}</table>${report ? '' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
+  return `<table class="timing-table"><tr><th>Station</th><th>TT Arr</th><th>Act Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Δ</th></tr>${rows.join('')}</table>${est ? `<p class="hint">~ = timetable time + running delay (${est.delay >= 0 ? '+' : ''}${est.delay} min${est.atNext ? ', near ' + esc(report.latest.code) + ', next timetabled halt ' + esc(est.rows[est.from].code) : ' near ' + esc(report.latest.code)}, ${esc(report.source || 'live report')} ${fmtTime(report.stamp).slice(0, 5)}). An estimate, not a reported time.</p>` : ''}${report ? '' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
 }
 
 // ---------------------------------------------------------------- live reports (click only)
@@ -926,13 +933,13 @@ function ageReport(report) {
 }
 // ---------------------------------------------------------------- live refresh (one press = six station feeds)
 const stationFeeds = new StationFeeds()
-const liveRefresh = { running: false, at: 0, step: 0, done: 0, problems: [] }
+const liveRefresh = { running: false, at: 0, step: 0, done: 0, mapTrains: null, problems: [] }
 function liveRefreshText(now = Date.now()) {
   if (!live) return 'Replay · live off'
-  if (liveRefresh.running) return `Reading station ${liveRefresh.step}/${LIVE_STATIONS.length}…`
+  if (liveRefresh.running) return liveRefresh.step ? `Live map read · station times ${liveRefresh.step - 1}/${REFRESH_STEPS - 1}…` : 'Reading live map…'
   if (!liveRefresh.at) return 'Not refreshed yet'
   const age = Math.round((now - liveRefresh.at) / 60000)
-  return `Live ${fmtTime(liveRefresh.at).slice(0, 5)} (${age ? age + ' min ago' : 'just now'}) · ${liveRefresh.done}/${LIVE_STATIONS.length} stations · ${stationFeeds.size} trains` +
+  return `Live ${fmtTime(liveRefresh.at).slice(0, 5)} (${age ? age + ' min ago' : 'just now'}) · ${liveRefresh.mapTrains ?? 0} trains on the division map · station times ${liveRefresh.done}/${REFRESH_STEPS - 1}` +
     (liveRefresh.problems.length ? ' · ' + liveRefresh.problems[0] : '')
 }
 function showLiveRefresh() {
@@ -952,8 +959,12 @@ async function refreshLive() {
   if (!live || liveRefresh.running || Date.now() - liveRefresh.at < MIN_INTERVAL_MS) return
   liveRefresh.running = true; liveRefresh.step = 0; showLiveRefresh()
   try {
-    const r = await refreshAll(stationFeeds, { onProgress: i => { liveRefresh.step = i; showLiveRefresh() } })
-    liveRefresh.done = r.done; liveRefresh.problems = r.problems
+    const keep = (cur, next) => !!(data.stations[cur] || data.stations[next])
+    const r = await refreshAll(stationFeeds, { keep, onProgress: i => {
+      liveRefresh.step = i; showLiveRefresh()
+      if (i === 1) { updateManagementAndDashboard(); renderSupervisor(); renderInfo(); frame(true) }
+    } })
+    liveRefresh.done = r.done; liveRefresh.mapTrains = r.mapTrains; liveRefresh.problems = r.problems
     if (r.problems.some(p => /busy|rate/i.test(p))) liveManager.backoffUntil = Date.now() + 60_000
   } finally {
     liveRefresh.running = false; liveRefresh.at = Date.now()
@@ -962,6 +973,21 @@ async function refreshLive() {
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-live-refresh]')) refreshLive() })
 setInterval(showLiveRefresh, 1000)
+
+// Expected time = timetable time + running delay, at the station a train is near and the stations ahead.
+// Times are IST seconds as in trainTimeline(); returns null where the station is not in the timetable.
+function estimateFrom(n, report) {
+  const ev = report?.latest
+  if (!ev || ev.event !== 'running' || !Number.isFinite(ev.delay)) return null
+  const tl = trainTimeline(n)
+  let i = tl.findIndex(r => r.code === ev.code)
+  const atNext = i < 0
+  if (atNext && ev.next) i = tl.findIndex(r => r.code === ev.next)
+  // Near a station not in the timetable: the first timetabled halt still ahead at the current delay.
+  if (i < 0) { const now = simNow() / 1000 + 19800; i = tl.findIndex(r => (r.arr ?? r.dep) != null && (r.arr ?? r.dep) + ev.delay * 60 >= now) }
+  if (i < 0) return null
+  return { from: i, atNext, delay: ev.delay, rows: tl, add: s => s == null ? null : s + ev.delay * 60 }
+}
 
 // Newest of: the train's own live report (Check) and the station feeds (Refresh live).
 function feedReport(n, day) {
@@ -2159,7 +2185,7 @@ function fourBoards(buckets,dir){
   }).join('')
 }
 
-function compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups,actualAt}){
+function compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups,actualText}){
   const leg=l[1]+'→'+l[2]
   const plan=format(((day0*DAY+l[4])-IST_OFFSET)*1000)
   const delta=diff==null?'':diff<=0?'rt':diff<=10?'minor':diff<=30?'late':'severe'
@@ -2171,7 +2197,7 @@ function compactTrain({l,key,color,label,format,day0,scheduled,event,matching,de
     <button data-sel="${esc(key)}" style="background:${color}" title="${esc(detail)}">${esc(l[0])}</button>
     <span title="${esc(detail)}">${esc(leg)} ${plan}${trend}</span>
     <span title="${esc(status)}${report?' · Updated '+format(report.stamp):''}">${esc(status)}</span>
-    <span>${format(scheduled)}</span><span>${format(actualAt)}</span><strong class="${delta}">${signed}</strong>
+    <span>${format(scheduled)}</span><span>${actualText}</span><strong class="${delta}">${signed}</strong>
     <span title="${last?esc(last.a+'–'+last.b)+' · '+format(last.at)+' · km/h':'No matched interval'}">${last?.avg!=null?Math.round(last.avg):'—'}</span>
     ${live&&!feed?`<button data-query="${esc(key)}" aria-label="Check report for ${esc(l[0])}" ${e?.status==='loading'?'disabled':''}>Check</button>`:'<span>—</span>'}</div>`
 }
@@ -2234,9 +2260,15 @@ function renderSupervisor(){
     const event=!reason && report.latest
     const dep=event?.event==='departed'
     const matching=event?report.rows.filter(r=>r.code===event.code && (dep?r.dep:r.arr)===event.at):[]
-    const scheduled=matching.length===1?(dep?matching[0].schDep:matching[0].schArr):null
+    let scheduled=matching.length===1?(dep?matching[0].schDep:matching[0].schArr):null
     const diff=scheduled?Math.round((event.at-scheduled)/60000):event?.event==='running'&&Number.isFinite(event.delay)?event.delay:null
     const actualAt=event?.event==='running'?null:event?.at
+    // Near a station: timetable time there + running delay, shown as ~HH:MM.
+    let estimateAt=null
+    if(event?.event==='running'){
+      const est=estimateFrom(n,report), row=est?.rows[est.from], s=row && (est.atNext ? row.arr ?? row.dep : row.dep ?? row.arr)
+      if(s!=null){ scheduled=(s-19800)*1000; estimateAt=scheduled+est.delay*60000 }
+    }
     candidates.push({n,key,premium:cls==='premium',delay:diff??(report?.old?report.latest?.delay:null),
       tried:attempts.get(key)||e?.at,blocked:e?.status==='loading'||(report&&!report.old&&(report.cancelled||report.diverted))})
     const signed=diff==null?'—':diff>0?'+'+diff:diff===0?'RT':String(diff)
@@ -2249,9 +2281,10 @@ function renderSupervisor(){
       const offset=istParts(t).day-day
       return fmtTime(t).slice(0,5)+(offset?' ('+(offset>0?'+':'')+offset+'d)':'')
     }
+    const actualText=actualAt?format(actualAt):estimateAt?'~'+format(estimateAt):'—'
     const [color,label]=classes[cls]
     if(grid){
-      const compact=compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups,actualAt})
+      const compact=compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups,actualText})
       buckets[direction].push({compact,groups,diff,reported:!!event,start:day0*DAY+l[3]})
       continue
     }
@@ -2260,8 +2293,8 @@ function renderSupervisor(){
       <small>${esc(data.trains[n]?.name||label)}</small></td>
       <td>${esc(l[1])} → ${esc(l[2])}<small>${hms(l[3]).slice(0,5)}–${hms(l[4]).slice(0,5)} · ${groupText(groups)}</small><small>${lineLabel(info)}</small></td>
       <td>${event?(event.event==='running'?'Near '+esc(event.code):esc(event.code)+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr')):esc(reason)}
-      ${report?'<small>Updated '+format(report.stamp)+(report.source==='station feed'?' · station feed':'')+'</small>':''}</td>
-      <td>${format(scheduled)}</td><td>${format(actualAt)}</td><td>${signed}</td>
+      ${report?'<small>Updated '+format(report.stamp)+(report.source&&report.source!=='live'?' · '+esc(report.source):'')+(event?.event==='running'&&event.next?' · next '+esc(event.next):'')+'</small>':''}</td>
+      <td>${format(scheduled)}</td><td>${actualText}</td><td>${signed}</td>
       <td>${last?.avg!=null?Math.round(last.avg)+'<small>'+esc(last.a)+'–'+esc(last.b)+' · '+format(last.at)+'</small>':'—'}</td>
       <td class="formation">${formation==='—'?'—':'<details><summary>View</summary>'+esc(formation)+'</details>'}</td>
       <td>${live&&!feed?'<button data-query="'+esc(key)+'" '+(e?.status==='loading'?'disabled':'')+'>Check</button>':'—'}</td></tr>`
