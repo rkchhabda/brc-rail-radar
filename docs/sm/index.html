@@ -41,7 +41,8 @@
   <main id="app-main" class="main">
     <!-- Tab 1: My Board -->
     <section id="view-board" class="view active" aria-label="My Station Board">
-      <div class="chip-row" role="tablist" aria-label="Filter trains">
+      <div id="board-mode-note" class="section-note" hidden></div>
+      <div id="board-chips" class="chip-row" role="tablist" aria-label="Filter trains">
         <button type="button" class="chip active" data-filter="all">All</button>
         <button type="button" class="chip" data-filter="expected">Expected</button>
         <button type="button" class="chip" data-filter="delayed">Delayed</button>
@@ -99,12 +100,13 @@
     </a>
   </nav>
 
-  <!-- First-launch & station switcher modal -->
+  <!-- Searchable all-stations picker modal -->
   <div id="station-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="station-modal-title">
-    <div class="modal-sheet">
+    <div class="modal-sheet modal-tall">
       <h2 id="station-modal-title">Select My Station</h2>
-      <p class="modal-sub">Saved on this phone. Change anytime from the top header.</p>
-      <div id="station-grid" class="station-grid"></div>
+      <p class="modal-sub">All Vadodara Division stations. Saved on this phone.</p>
+      <input id="station-search" type="search" class="station-search" placeholder="Search code or name (e.g. AKV, VSD, DRL)" autocomplete="off">
+      <div id="station-list-scroll" class="station-list-scroll"></div>
       <button type="button" id="station-modal-close" class="secondary-btn" hidden>Cancel</button>
     </div>
   </div>
