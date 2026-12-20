@@ -256,3 +256,29 @@ test('top losers keep two runs of one train number apart', () => {
     row('2026-12-17', 'division', 20), row('2026-12-17', 'group-2', 20)])
   assert.deepEqual(top.map(t => [t.start, t.divisionNet, t.lostBoard]), [['2026-12-17', 20, 'group-2'], ['2026-12-16', 4, 'group-1']])
 })
+
+// ---------------------------------------------------------------- shifts
+import { SHIFTS, shiftOf, shiftReport } from './daily-report.js'
+import { entries as dayEntries, table as dayTable } from './yesterday.js'
+
+test('a run belongs to the shift of its last halt inside the division', () => {
+  const run = stops => ({ n: '12934', start: '2026-12-17', stops })
+  assert.equal(shiftOf(run([['ADI', 0, null, 300], ['BRC', 1, 470, 479], ['BH', 1, 530, 532], ['ST', 0, 600, null]])), 2)
+  assert.equal(shiftOf(run([['BRC', 1, 470, 479], ['BH', 0, 530, 532]])), 1)
+  assert.equal(shiftOf(run([['GDA', 1, 1000, null]])), 3)
+  assert.equal(shiftOf(run([['ST', 0, 600, null]])), 0)
+  assert.deepEqual(SHIFTS.map(s => s.label), ['00:00–08:00', '08:00–16:00', '16:00–24:00'])
+})
+
+test('real day (frozen 17 Dec): the three shifts add up to the whole day', () => {
+  const rep = JSON.parse(readFileSync(new URL('./test-fixtures/actuals-2026-12-17.json', import.meta.url), 'utf8'))
+  const whole = dayTable(dayEntries(rep)).division
+  const parts = SHIFTS.map(s => shiftReport(rep, s.id))
+  assert.ok(parts.every(p => p.runs.length > 0))
+  for (const k of ['total', 'right', 'late-10', 'late-30', 'late-31', 'no-report'])
+    assert.equal(parts.reduce((a, p) => a + dayTable(dayEntries(p)).division[k], 0), whole[k], k)
+  const p2 = shiftReport(rep, 2)
+  assert.equal(p2.meta.shift, 2); assert.equal(p2.meta.shiftLabel, '08:00–16:00'); assert.equal(p2.meta.runs, p2.runs.length)
+  assert.equal(buildDailyReport(p2, dayEntries(p2), [], []).shift.label, '08:00–16:00')
+  assert.equal(shiftReport(rep, 9), rep)
+})

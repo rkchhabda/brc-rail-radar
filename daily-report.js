@@ -74,6 +74,30 @@ export function topLostTrains(lossList, limit = 10) {
   return out.slice(0, limit)
 }
 
+// ---------------------------------------------------------------- shifts
+// Shift reports: 1 = 00:00–08:00, 2 = 08:00–16:00, 3 = 16:00–24:00 IST. Each train run belongs to the
+// shift in which it leaves the division: the scheduled time of its last halt inside the division
+// (where its punctuality is judged). A run is therefore counted in exactly one shift of the day.
+export const SHIFTS = [
+  { id: 1, label: '00:00–08:00', from: 0, to: 480 },
+  { id: 2, label: '08:00–16:00', from: 480, to: 960 },
+  { id: 3, label: '16:00–24:00', from: 960, to: 1440 }
+]
+export function shiftOf(run) {
+  const inside = (run?.stops || []).filter(s => s[1])
+  const last = inside.at(-1)
+  if (!last) return 0
+  const t = Number.isFinite(last[3]) ? last[3] : last[2]
+  if (!Number.isFinite(t)) return 0
+  return t < 480 ? 1 : t < 960 ? 2 : 3
+}
+export function shiftReport(report, id) {
+  const shift = SHIFTS.find(x => x.id === id)
+  if (!shift || !report) return report
+  const runs = (report.runs || []).filter(r => shiftOf(r) === id)
+  return { ...report, meta: { ...report.meta, runs: runs.length, shift: shift.id, shiftLabel: shift.label }, runs }
+}
+
 export function buildDailyReport(report, entries, punctList, lossList) {
   const meta = report && report.meta ? report.meta : {}
   const date = meta.date || ''
@@ -131,7 +155,8 @@ export function buildDailyReport(report, entries, punctList, lossList) {
     'Minutes are delay changes between reported halts. A halt at a station shared by two boards counts against the board the train came from; for a train\'s first halt in the division, against the next board.'
   ]
 
-  return { date, provisional, source, licence, attribution, files, builtAt, runs,
+  const shift = meta.shift ? { id: meta.shift, label: meta.shiftLabel } : null
+  return { date, provisional, source, licence, attribution, files, builtAt, runs, shift,
     exit, start, boardBands, divisionRow, lossBoards, divisionLoss, top, groupResults, footnotes }
 }
 
