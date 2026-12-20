@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BRC Rail Radar · Public Train Movement Dashboard</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 32 32'%3E%3Crect x='-4' y='-4' width='32' height='32' rx='7' fill='%23123d44'/%3E%3Cpath d='M6 17V6Q6 3 12 3T18 6V17H6ZM7 10H17M9 14h.5M14.5 14h.5M9 17l-4 5M15 17l4 5M7 20H17' fill='none' stroke='%2391f7dd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./app.css?v=2026-12-20T100915_0530">
+<link rel="stylesheet" href="./app.css?v=2026-12-20T101011_0530">
 </head>
 <body>
 <div id="banner" role="status"><span>PUBLIC TIMETABLE</span><b>REPORTS ON REQUEST</b><small>Unofficial information · Not for train control</small></div>
@@ -83,6 +83,21 @@
     </label>
     <label class="check"><input type="checkbox" id="fallback" checked> Show public fallback trains</label>
     </details>
+    <details class="side-sec" id="reports-sec"><summary>Reports</summary>
+      <label>Date <select id="rep-date"><option value="">Loading dates…</option></select></label>
+      <label>Shift <select id="rep-shift">
+        <option value="0">Whole day · 00:00–24:00</option>
+        <option value="1">Shift 1 · 00:00–08:00</option>
+        <option value="2">Shift 2 · 08:00–16:00</option>
+        <option value="3">Shift 3 · 16:00–24:00</option>
+      </select></label>
+      <div class="rep-buttons">
+        <button type="button" id="rep-go">Punctuality report</button>
+        <button type="button" id="rep-station">Station view</button>
+        <button type="button" id="rep-trend">30-day trend</button>
+      </div>
+      <small class="hint">From public daily records (NTES-derived), the day before yesterday onwards; the latest day is provisional. A train counts in the shift in which it leaves the division.</small>
+    </details>
     <details class="side-sec"><summary>Views</summary>
     <button id="open-four"><svg viewBox="0 0 24 24" aria-hidden="true" class="rail-icon"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Four control boards</button>
     <button id="open-supervisor"><svg viewBox="0 0 24 24" aria-hidden="true" class="rail-icon"><path d="M3 5h18v14H3z M7 14l3-4 4 3 3-5"/></svg>Supervisor view</button>
@@ -155,7 +170,7 @@
 <dialog id="perf" aria-label="Section performance"><div class="pbar"><strong>Section performance</strong><select id="pbasis" aria-label="Section basis"><option value="schedule">Scheduled leg</option><option value="observed">Last observed interval</option></select><select id="pgroup" aria-label="Performance section"></select><button id="pclose">Close</button></div><div id="pbody"></div><div class="pbar"><input id="pnumber" list="trainlist" placeholder="Train number" aria-label="Train number" maxlength="5"><button id="phistory">Check delay history</button></div><select hidden id="hstation" aria-label="History station"></select><div id="history" role="status"></div><small>Loko · unofficial passenger reports · Not for train control</small></dialog>
 <dialog id="hub"><div class="hub-top"><strong>Arrivals &amp; departures</strong><button id="hub-close" aria-label="Close station board">✕</button></div>
 <div id="hub-tabs"></div><div class="hub-tools"><select id="hub-hours" aria-label="Hours ahead"><option value="1">Next hour</option><option value="3" selected>Next 3 hours</option><option value="6">Next 6 hours</option></select><select id="hub-type" aria-label="Events"><option value="">All events</option><option value="arr">Arrivals</option><option value="dep">Departures</option><option value="pass">Passes</option></select><button id="hub-live">Check live station</button></div>
-<p id="hub-state" role="status"></p><div id="hub-scroll"><table><thead><tr><th>Train</th><th>Event</th><th>TT</th><th>Actual</th><th>Expected</th><th>Δ min</th><th>PF</th><th>Report</th></tr></thead><tbody id="hub-rows"></tbody></table></div><small>IST · Includes previous hour · All sections · Loko / public timetable · Unofficial · Not for train control</small></dialog>
+<p id="hub-state" role="status"></p><div id="hub-scroll"><table><thead><tr><th>Train</th><th>Event</th><th>TT</th><th>Actual</th><th>Expected</th><th>Δ min</th><th>PF</th><th>Report</th></tr></thead><tbody id="hub-rows"></tbody></table></div><small>IST · Includes previous hour · ~ = timetable + the train's current running delay (no time reported for this station) · NTES / Loko / public timetable · Unofficial · Not for train control</small></dialog>
 <section id="report-view" class="page-view" hidden aria-label="Daily punctuality report">
   <div class="rv-bar">
     <button type="button" id="report-back">← Back to map</button>
@@ -179,6 +194,6 @@
   <article id="station-body" class="rv-doc" aria-live="polite"></article>
   <input type="file" id="pf-files" accept=".xlsx" multiple hidden>
 </section>
-<script type="module" src="./app.js?v=2026-12-20T100915_0530"></script>
+<script type="module" src="./app.js?v=2026-12-20T101011_0530"></script>
 </body>
 </html>

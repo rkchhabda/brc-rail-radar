@@ -8,7 +8,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 PUBLIC = ROOT / 'docs'
-ASSETS = ['app.css','app.js','network-config.js','sim.js','live.js','live-manager.js','yesterday.js','board-loss.js','daily-report.js','trend.js','pf-chart.js','station.js','live-monitor.js','ntes-live.js','exit-distances.json','board-distances.json']
+ASSETS = ['app.css','app.js','network-config.js','sim.js','live.js','live-manager.js','yesterday.js','board-loss.js','daily-report.js','trend.js','pf-chart.js','station.js','live-monitor.js','ntes-live.js','delay-trail.js','exit-distances.json','board-distances.json']
 
 def verify():
     data=json.loads((PUBLIC/'snapshot.json').read_text(encoding='utf8'))

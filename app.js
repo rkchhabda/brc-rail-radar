@@ -4,9 +4,10 @@ import { LiveDataManager, boardRT, nextCheck, ScheduleChanges, localReports, mov
 import { MAIN_SECTIONS, MONITORING_GROUPS, routeInfo, itinerary, lineType, runningInfo, classes, trainClass } from './network-config.js?v=lines1'
 import { entries as yesterdayEntries, table as yesterdayTable, trainsIn as yesterdayTrains, punctualityEntries, punctuality, punctualityTrains, MAX_GAP } from './yesterday.js?v=y3'
 import { context as lossContext, boardLoss, boardTable, boardTrains, netIndex } from './board-loss.js?v=b1'
-import { buildDailyReport, buildDailyReportCSV, BAND_LABEL } from './daily-report.js?v=d1'
+import { buildDailyReport, buildDailyReportCSV, BAND_LABEL, SHIFTS, shiftReport } from './daily-report.js?v=d2'
 import { trainHistory } from './trend.js?v=t1'
 import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS } from './live-monitor.js?v=lm2'
+import { DelayTrail } from './delay-trail.js?v=d1'
 import { NtesLive, POLL_MS, apiBase, fetchTrains, delayedRuns, delayedState } from './ntes-live.js?v=n1'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
@@ -60,12 +61,30 @@ const directionOfLeg=leg=>runInfo(leg).direction
 const lineLabel=info=>info.line+' line'+(info.atCode?' · last report '+info.atCode:'')
 
 // ---------------------------------------------------------------- geometry
+// For monitoring, true scale matters less than room: the division is tall and narrow, the screen is wide,
+// so the map is stretched east–west to fill the map area (at most 2.6×). Distances shown come from
+// track km, not from the drawing.
+let stretch = 1
+function wantedStretch() {
+  const codes = Object.keys(data?.stations || {})
+  if (!codes.length || !H) return 1
+  const lons = codes.map(c => data.stations[c][0]), lats = codes.map(c => data.stations[c][1])
+  const lat0 = (Math.min(...lats) + Math.max(...lats)) / 2, k = Math.cos(lat0 * Math.PI / 180) * 100
+  const aspect = ((Math.max(...lons) - Math.min(...lons)) * k) / Math.max(1, (Math.max(...lats) - Math.min(...lats)) * 100)
+  return Math.round(Math.min(2.6, Math.max(1, (mapWidth() / H) / aspect * 0.92)) * 20) / 20
+}
 function geoProjection() {
   const codes = Object.keys(data.stations)
   const lons = codes.map(c => data.stations[c][0]), lats = codes.map(c => data.stations[c][1])
   const lon0 = (Math.min(...lons) + Math.max(...lons)) / 2, lat0 = (Math.min(...lats) + Math.max(...lats)) / 2
   const k = Math.cos(lat0 * Math.PI / 180) * 100
-  return ([lon, lat]) => [(lon - lon0) * k, -(lat - lat0) * 100]
+  stretch = wantedStretch()
+  return ([lon, lat]) => [(lon - lon0) * k * stretch, -(lat - lat0) * 100]
+}
+// After a size change: redraw if the stretch should change, otherwise just re-fit.
+function reflow() {
+  if (mode === 'geo' && data && Math.abs(wantedStretch() - stretch) >= 0.05) { fitted = false; drawStatic() }
+  else fit()
 }
 
 let cachedLayout
@@ -362,7 +381,8 @@ function frame(force) {
     if(it.x>=0 && it.x<=available+8 && it.y>=0 && it.y<=H){
       for(const lane of lanes){
         const delta=lane.y-it.y
-        const cost=delta*delta+(Math.abs(delta)<19*LABEL?2500:0)
+        // Moving a label sideways is cheaper than up or down: spread along rows, not into a column.
+        const cost=3*delta*delta+(Math.abs(delta)<19*LABEL?2500:0)
         if(cost>=best) continue
         for(const gap of lane.gaps){
           if(gap[1]-gap[0]<w) continue
@@ -770,7 +790,7 @@ function toggleSidebar(force) {
   $('side-toggle').setAttribute('aria-expanded',String(!collapsed))
   $('side-toggle').setAttribute('aria-label', (collapsed ? 'Expand' : 'Collapse') + ' sidebar')
   localStorage.setItem('brc-sidebar-collapsed', collapsed ? '1' : '0')
-  setTimeout(() => { const svg = $('map'); const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); fit() }, 260)
+  setTimeout(() => { const svg = $('map'); const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); reflow() }, 260)
 }
 
 function toggleDashboard(force) {
@@ -781,7 +801,7 @@ function toggleDashboard(force) {
   $('right-panel-toggle').setAttribute('aria-expanded',String(!collapsed))
   $('right-panel-toggle').setAttribute('aria-label', (collapsed ? 'Expand' : 'Collapse') + ' right panel')
   localStorage.setItem('brc-dashboard-collapsed', collapsed ? '1' : '0')
-  setTimeout(() => { const svg = $('map'); const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); fit() }, 260)
+  setTimeout(() => { const svg = $('map'); const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); reflow() }, 260)
 }
 
 async function refreshVisibleReports() {
@@ -804,7 +824,7 @@ async function refreshVisibleReports() {
 // ---------------------------------------------------------------- controls
 function bindControls() {
   const svg = $('map')
-  const resize = () => { const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); if (fitted) fit() }
+  const resize = () => { const r = svg.getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); if (fitted) reflow() }
   new ResizeObserver(resize).observe(svg); resize()
   const scale = (f, cx = mapWidth() / 2, cy = H / 2) => { const nz = Math.max(fitZoom() * 0.5, Math.min(fitZoom() * 40, zoom * f)), k = nz / zoom; dx = cx - (cx - dx) * k; dy = cy - (cy - dy) * k; zoom = nz; place() }
   $('zin').onclick = () => scale(1.5); $('zout').onclick = () => scale(1 / 1.5); $('zfit').onclick = fit
@@ -992,7 +1012,7 @@ async function refreshLive() {
     if (r.problems.some(p => /busy|rate/i.test(p))) liveManager.backoffUntil = Date.now() + 60_000
   } finally {
     liveRefresh.running = false; liveRefresh.at = Date.now()
-    showLiveRefresh(); updateManagementAndDashboard(); renderSupervisor(); renderInfo(); frame(true)
+    showLiveRefresh(); recordTrail(); updateManagementAndDashboard(); renderSupervisor(); renderInfo(); frame(true)
   }
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-live-refresh]')) refreshLive() })
@@ -1029,8 +1049,30 @@ async function pollNtes() {
   ntesPoll.running = true; ntesPoll.at = Date.now()
   try { ntes.add(await fetchTrains(NTES_API), data.trains) }
   catch (err) { ntes.error = err?.message || 'unavailable' } // keep the last delays; they age out by themselves
-  finally { ntesPoll.running = false }
+  finally { ntesPoll.running = false; recordTrail() }
   health(); frame(true)
+}
+
+// ---------------------------------------------------------------- delay trail (Section performance)
+const trail = new DelayTrail()
+function recordTrail() {
+  if (!live) return
+  let added = 0
+  for (const [n, r] of runs) {
+    if (outsideLeg(r.leg)) continue
+    const day = suggestedRunDay(n).day, rep = currentReport(n), ev = rep?.latest
+    if (!ev || rep.old || rep.cancelled || ev.event === 'expected' || !Number.isFinite(ev.delay)) continue
+    if (trail.note(n, day, { code: ev.code, at: Math.min(ev.at ?? rep.stamp, rep.stamp), delay: Math.round(ev.delay) })) added++
+  }
+  if (added) trail.save()
+}
+setInterval(recordTrail, 30_000)
+
+// The newest report for a dated run from any source: its own Check, Loko feeds, NTES.
+function reportFor(n, day, variant = '') {
+  const own = live && (liveReports.get(reportKey(n, day, PROVIDER, variant))?.report || liveReports.get(reportKey(n, day, PROVIDER, ''))?.report)
+  const fromFeed = feedReport(n, day)
+  return own && (!fromFeed || own.stamp >= fromFeed.stamp) ? own : fromFeed || own || null
 }
 
 // Newest of: the train's own live report (Check), the station feeds (Refresh live) and NTES.
@@ -1424,6 +1466,29 @@ const reportDate = () => {
   const d = new URLSearchParams(location.hash.slice(1)).get('report')
   return d && /^\d{4}-\d\d-\d\d$/.test(d) ? d : ''
 }
+const reportShift = () => { const s = +new URLSearchParams(location.hash.slice(1)).get('shift'); return SHIFTS.some(x => x.id === s) ? s : 0 }
+// The day's lists, or only the runs of one shift.
+function reportLists() {
+  const shift = reportShift()
+  if (!shift) return { rep: yesterdayReport, ent: yesterdayList, pun: punctualityList, los: lossList, shift: 0 }
+  const rep = shiftReport(yesterdayReport, shift)
+  const ex = exitDistances?.failed ? {} : exitDistances || {}, bd = boardDistances?.failed ? {} : boardDistances || {}
+  return { rep, ent: yesterdayEntries(rep), pun: punctualityEntries(rep, ex), los: boardLoss(rep, lossContext(bd, ex)), shift }
+}
+// Reports section in the left panel: any date in the records, whole day or one shift.
+async function bindReportsPanel() {
+  if (!STATIC) { $('reports-sec').hidden = true; return }
+  try {
+    const idx = await (await fetch('actuals/index.json', { cache: 'no-store' })).json()
+    const dates = [...(idx.dates || [])].reverse()
+    $('rep-date').innerHTML = dates.map(d => `<option value="${esc(d.date)}">${esc(fmtDate(Date.parse(d.date + 'T12:00:00+05:30')))}${d.provisional ? ' · provisional' : ''}</option>`).join('') || '<option value="">No records</option>'
+  } catch { $('rep-date').innerHTML = '<option value="">Records unavailable</option>' }
+  const go = what => { const d = $('rep-date').value; if (!d) return
+    if (what === 'report') { reportFromApp = true; location.hash = `report=${d}` + (+$('rep-shift').value ? `&shift=${$('rep-shift').value}` : '') }
+    else if (what === 'station') location.hash = `station=BRC&date=${d}`
+    else location.hash = 'trend' }
+  $('rep-go').onclick = () => go('report'); $('rep-station').onclick = () => go('station'); $('rep-trend').onclick = () => go('trend')
+}
 const boardName = id => id === 'division' ? 'Division' : (MONITORING_GROUPS.find(g => g.id === id)?.name || id)
 const n1 = v => Number.isFinite(v) ? v.toFixed(1) : '—'
 const net1 = v => Number.isFinite(v) ? (v > 0.05 ? '+' : v < -0.05 ? '−' : '') + Math.abs(v).toFixed(1) : '—'
@@ -1444,7 +1509,7 @@ async function showReport() {
   if (!date || !STATIC) { hideReport(); return false }
   document.body.classList.add('page-mode')
   $('report-view').hidden = false
-  document.title = `BRC daily punctuality report · ${date}`
+  document.title = `BRC ${reportShift() ? "shift " + reportShift() : "daily"} punctuality report · ${date}`
   if (yesterdayReport?.meta?.date !== date || !lossList) {
     $('report-body').textContent = 'Loading daily records…'
     await loadYesterday(date)
@@ -1463,7 +1528,9 @@ function renderReport(date) {
     return
   }
   $('report-print').disabled = $('report-csv').disabled = false
-  const d = buildDailyReport(yesterdayReport, yesterdayList, punctualityList, lossList)
+  const L = reportLists()
+  const d = buildDailyReport(L.rep, L.ent, L.pun, L.los)
+  const shiftNav = `<p class="rv-shifts">${[{ id: 0, label: 'Whole day' }, ...SHIFTS].map(x => x.id === L.shift ? `<b>${x.id ? 'Shift ' + x.id + ' · ' : ''}${esc(x.label)}</b>` : `<a href="#report=${date}${x.id ? '&shift=' + x.id : ''}">${x.id ? 'Shift ' + x.id + ' · ' : ''}${esc(x.label)}</a>`).join(' · ')}</p>`
   const x = d.exit, s = d.start
   const day = fmtDate(Date.parse(d.date + 'T12:00:00+05:30'))
   const bandCols = ['TR', '1–10', '11–30', '>30', 'NR']
@@ -1474,9 +1541,10 @@ function renderReport(date) {
     : `measured exits only · estimated exits ${pct(x.estimated.right, x.estimated.valid)} (${x.estimated.right}/${x.estimated.valid}), not included`
   body.innerHTML = `
   <header class="rv-head">
-    <h1>Vadodara Division · Daily punctuality report</h1>
-    <p class="rv-date">${esc(day)}${d.provisional ? ' <span class="rv-prov">Provisional</span>' : ''}</p>
-    <p class="rv-meta">Passenger-carrying trains, 00:00–24:00 IST, ${d.runs} runs. Actual times: ${esc(d.attribution)} (${esc(d.licence)}).
+    <h1>Vadodara Division · ${d.shift ? 'Shift ' + d.shift.id + ' punctuality report' : 'Daily punctuality report'}</h1>
+    <p class="rv-date">${esc(day)}${d.shift ? ' · ' + esc(d.shift.label) + ' IST' : ''}${d.provisional ? ' <span class="rv-prov">Provisional</span>' : ''}</p>
+    ${shiftNav}
+    <p class="rv-meta">Passenger-carrying trains, ${d.shift ? 'leaving the division (last halt inside it) between ' + esc(d.shift.label) : '00:00–24:00'} IST, ${d.runs} runs. Actual times: ${esc(d.attribution)} (${esc(d.licence)}).
       Daily files used: ${esc(d.files.join(', ') || '—')}. Data built: ${esc(d.builtAt || '—')}.${d.provisional ? ' Trains still running are added as later files arrive.' : ''}</p>
   </header>
   <section class="rv-sec">
@@ -1517,10 +1585,11 @@ function renderReport(date) {
 function downloadReportCSV() {
   const date = reportDate()
   if (!date || yesterdayReport?.meta?.date !== date) return
-  const csv = buildDailyReportCSV(yesterdayReport, yesterdayList, punctualityList, lossList)
+  const L = reportLists()
+  const csv = buildDailyReportCSV(L.rep, L.ent, L.pun, L.los)
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
   const a = document.createElement('a')
-  a.href = url; a.download = `BRC-daily-report-${date}.csv`
+  a.href = url; a.download = `BRC-${L.shift ? 'shift-' + L.shift : 'daily'}-report-${date}.csv`
   document.body.append(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
@@ -1874,7 +1943,7 @@ async function init() {
   for(const [key,[,name]] of Object.entries(classes)) if(categories.has(key)) $('category').add(new Option(name,key))
   if (localStorage.getItem('brc-sidebar-collapsed') === '1') toggleSidebar(true)
   if (localStorage.getItem('brc-dashboard-collapsed') === '1') toggleDashboard(true)
-  bindControls(); bindYesterday(); bindReport(); bindTrend(); bindStation(); legend(); drawStatic(); health()
+  bindControls(); bindYesterday(); bindReport(); bindTrend(); bindStation(); bindReportsPanel(); legend(); drawStatic(); health()
   window.addEventListener('hashchange', route)
   if (!route() && VIEW.get('view')==='boards'){
     $('su-cycle').checked=true
@@ -1882,7 +1951,7 @@ async function init() {
   }
   if (WALL) {
     // Unattended display: re-fit on resize and reload every 6 h to pick up new data feeds.
-    window.addEventListener('resize', () => setTimeout(fit, 200))
+    window.addEventListener('resize', () => setTimeout(reflow, 200))
     setTimeout(() => location.reload(), 6 * 3600 * 1000)
     const hint = document.createElement('div'); hint.id = 'wallhint'
     hint.textContent = SAVER ? 'Screen saver · move the mouse or press a key to return' : 'Wall display · press Alt+F4 to close'
@@ -1950,11 +2019,15 @@ function drawBoard() {
   const html=rows.map(e=>{
     if(type && e.type!==type) return ''
     if(e.type==='dep' && passes.has([e.number,e.origin,e.abs,e.variant].join('/'))) return ''
-    const key=reportKey(e.number,e.origin,PROVIDER,e.variant)
-    const own=live && (liveReports.get(key)?.report || liveReports.get(reportKey(e.number,e.origin,PROVIDER,''))?.report)
-    const listed=live && ntes.report(e.number,e.origin)
-    const rep=listed && (!own || listed.stamp>own.stamp) ? listed : own
+    const rep=live ? reportFor(e.number,e.origin,e.variant) : null
     const r=boardReading(e,hubCode,feed?.events,rep,ms)
+    // No time reported for this station: timetable + the train's current running delay, marked ~.
+    const runDelay=rep && !ageReport(rep).old && !rep.cancelled ? (rep.latest?.delay ?? rep.delay) : null
+    if(r.actual==null && r.expected==null && !r.state && Number.isFinite(runDelay)){
+      const tt=e.abs*1000-19800000
+      r.expected=tt+Math.round(runDelay)*60000; r.estimated=true; r.delta=Math.round(runDelay); r.stamp=rep.stamp
+      r.state=(rep.source||'live')+' delay'
+    }
     total++
     if(r.actual!=null || r.expected!=null) covered++
     const event={arr:'Arrival',dep:'Departure',pass:'Pass'}[e.type]
@@ -1962,7 +2035,7 @@ function drawBoard() {
     return `<tr><td><button data-run="${esc(e.number)}" data-origin="${e.origin}" title="Open train · origin ${isoDate(e.origin)}">${esc(e.number)}</button> ${esc(data.trains[e.number]?.name||'')}</td>
       <td>${event}<small>${direction}${esc(e.other)}</small></td>
       <td>${time(e.abs*1000-19800000)}</td><td class="observed">${time(r.actual)}</td>
-      <td class="forecast">${time(r.expected)}</td><td>${r.delta==null?'—':(r.delta>0?'+':'')+r.delta}</td>
+      <td class="forecast">${r.estimated?'~':''}${time(r.expected)}</td><td>${r.delta==null?'—':(r.estimated?'~':'')+(r.delta>0?'+':'')+r.delta}</td>
       <td>${esc(r.platform||'—')}</td><td>${r.state||''} ${time(r.stamp)}</td></tr>`
   }).join('') || (type==='pass'?'<tr><td colspan="8">No explicit pass timings in this timetable window.</td></tr>':'<tr><td colspan="8">No scheduled events in this window.</td></tr>')
   const output=$('hub-rows')
@@ -1988,16 +2061,18 @@ function perfItems() {
     const n=leg[0], variant=leg[13], key=reportKey(n,run.originDay,PROVIDER,variant)
     if(seen.has(key)) continue
     seen.add(key)
-    const report=live && (liveReports.get(key)?.report ?? liveReports.get(reportKey(n,run.originDay,PROVIDER,''))?.report)
+    if(outsideLeg(leg)) continue
+    const report=live ? reportFor(n,run.originDay,variant) : null
     const fresh=!!(report && !ageReport(report).old && !report.cancelled && !report.diverted && report.latest)
     const service=legs.filter(l=>l[0]===n && l[13]===variant)
     const metrics=performanceFor(service,distances,fresh?report:null,run.originDay)
-    const segment=metrics.latest
+    // A train's own report with two timed stations wins; otherwise the delay change between its last two places.
+    const segment=metrics.latest || (live ? trail.segment(n,run.originDay) : null)
     const groups=groupsOf(leg)
     const observed=segment?groupsOf([n,segment.a,segment.b]):[]
     items.push({n,variant,day:run.originDay,groups,observed,segment,halts:metrics.halts,fresh,
       route:leg[1]+'–'+leg[2],status:!live?'Replay':report?.cancelled?'Cancelled':report?.diverted?'Diverted':
-        report?.old?'Stale':!fresh?'No report':!segment?'No matched interval':fmtTime(segment.at).slice(0,5)})
+        report?.old?'Stale':!fresh&&!segment?'No report':!segment?'One reading so far':fmtTime(segment.at).slice(0,5)+(segment.fromTrail?' · delay change':'')})
   }
   return items
 }
@@ -2013,7 +2088,11 @@ function drawPerformance() {
       <td>${minutesText(x.loss)}</td><td>${minutesText(x.gain)}</td><td>${minutesText(x.recovered)}</td><td>${minutesText(x.added)}</td></tr>`
   }).join('')
   const rows=performanceSummary(items,selected).rows
-  const detail=rows.map(({n,day,route,segment:s,status,observed})=>
+  const detail=rows.map(({n,day,route,segment:s,status,observed})=>s?.fromTrail?
+    `<tr><td><button data-htrain="${esc(n)}">${esc(n)}</button> ${isoDate(day)}</td><td>${esc(route)}</td>
+    <td>${esc(s.a+' → '+s.b)} · ${groupText(observed)}</td><td>${status}</td>
+    <td colspan="2">delay ${s.entryDelay/60>=0?'+':''}${s.entryDelay/60} → ${s.exitDelay/60>=0?'+':''}${s.exitDelay/60} min</td>
+    <td>${minutesText(s.gain)}</td><td>${minutesText(s.recovery)}</td></tr>`:
     `<tr><td><button data-htrain="${esc(n)}">${esc(n)}</button> ${isoDate(day)}</td><td>${esc(route)}</td>
     <td>${s?esc(s.a+'–'+s.b)+' · '+groupText(observed):'—'}</td><td>${live&&!s?`<button data-openrun="${esc(n)}" data-oday="${day}" title="Open train to request report">${status} ↗</button>`:status}</td>
     <td>${minutesText(s?.scheduled)}${s&&durationMatch(n,s)?' ✓':''}</td><td>${minutesText(s?.actual)}</td>
