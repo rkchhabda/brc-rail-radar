@@ -9,7 +9,9 @@ export const LIVE_API_BASE_URL = 'https://brc-rail-radar.duckdns.org'
 export const POLL_MS = 30_000          // retry interval when the backend is late or down
 export const BACKEND_CYCLE_MS = 120_000 // the backend reads the NTES boards every 2 min
 export const TIMEOUT_MS = 25_000       // the backend may take 20 s to answer just after it starts
-const FORGET_MS = 90 * 60_000          // a train that left the boards keeps its last delay this long
+// A train that left the boards keeps its last report and delay until its (delayed) timetable takes it out
+// of the Division; this is only an upper bound, so that a run never seen again is finally dropped.
+export const FORGET_MS = 12 * 60 * 60_000
 const HOLD_MS = 10 * 60_000            // trust "arrived, not departed" this long
 const OVERDUE_MS = 30 * 60_000
 const MIN = 60_000, DAY_MS = DAY * 1000

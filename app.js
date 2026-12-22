@@ -11,7 +11,7 @@ import { DelayTrail } from './delay-trail.js?v=d1'
 import { eventsToReport } from './live-day.js?v=ld1'
 import { allowanceIndex, delayAhead } from './allowances.js?v=al1'
 import { nltState } from './nlt.js?v=nlt1'
-import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n5'
+import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n6'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
 
@@ -333,7 +333,7 @@ function frame(force) {
     if (movement === 'report-assisted') {
       const report = currentReport(n)
       const delay = report?.latest?.delay
-      if (!report?.old && Number.isFinite(delay)) {
+      if (kept(report) && Number.isFinite(delay)) {
         // Only move within the same leg when the observed departure matches.
         const event = report.latest
         if (event.code === r.leg[1] && event.event === 'departed' && ms >= event.at) {
@@ -374,12 +374,12 @@ function frame(force) {
     const status = reportStatus(it.n)
     const delay = report?.latest?.delay
     const delayText = status === 'no-report' ? '--' : status === 'cancelled' ? 'CAN' : Number.isFinite(delay) ? lateHM(delay) : '--'
-    const event = report?.old ? null : report?.latest
+    const event = report?.old && report.provider !== 'ntes' ? null : report?.latest
     const row = event && report.rows.find(r => r.code === event.code && (r.arr === event.at || r.dep === event.at))
     const planned = event?.event === 'departed' ? row?.schDep : row?.schArr
     const exp = event?.event === 'expected' && (report.rows.findLast(r => r.code === event.code) || report.rows.at(-1))
     const timing = exp ? event.code + ' TT ' + fmtTime(exp.schArr ?? exp.schDep).slice(0,5) + ' EXP ~' + fmtTime(exp.arr ?? exp.dep).slice(0,5)
-      : event ? (event.code + ' TT ' + (planned ? fmtTime(planned).slice(0,5) : '—') + ' ACT ' + fmtTime(event.at).slice(0,5)) : 'No report'
+      : event ? ((report.old ? 'last ' : '') + event.code + ' TT ' + (planned ? fmtTime(planned).slice(0,5) : '—') + ' ACT ' + fmtTime(event.at).slice(0,5)) : 'No report'
     const extra = speedLabel(it.n,it.r,speedMode)
     const title = it.n + ' · ' + timing + ' · ' + delayText
     const label = (labelMode === 'compact' ? it.n : labelMode === 'timing' ? title : it.n + ' ' + delayText) + extra
@@ -580,7 +580,7 @@ function ntesSummary(report) {
   const ev = report.latest, r = (ev && report.rows.findLast(x => x.code === ev.code)) || report.rows.at(-1), hm = ms => fmtTime(ms).slice(0, 5)
   const delay = report.delay == null ? '' : report.delay > 0 ? ` · ${report.delay} min late` : ' · right time'
   const what = report.cancelled ? 'cancelled' : ev.event === 'expected' ? `expected at ${r.code} ~${hm(r.arr ?? r.dep)}` : `${ev.event} ${r.code} ${hm(ev.at)}`
-  return `<p class="hint">NTES: <b>${esc(what)}</b>${delay}${r.platform ? ' · platform ' + esc(r.platform) : ''} · updated ${hm(report.stamp)}${report.old ? ' · <b>OLD</b>' : ''}</p>`
+  return `<p class="hint">NTES: <b>${esc(what)}</b>${delay}${r.platform ? ' · platform ' + esc(r.platform) : ''} · updated ${hm(report.stamp)}${report.old ? (report.provider === 'ntes' ? ' · last report' : ' · <b>OLD</b>') : ''}</p>`
 }
 function trainTimingComparison(n) {
   const rec = recordRun(n)
@@ -678,7 +678,7 @@ function liveSection(n, rows) {
     const shown=stops.length?rep.rows.slice(stops[0],stops.at(-1)+1):[]
     const lat = rep.latest
     body = `<div class="live-box ${rep.old ? 'old' : ''}">
-      <dl><dt>Last update</dt><dd>${istClock(rep.stamp)} IST · ${Math.round(rep.ageMin)} min ago${rep.old ? ' · <b>OLD REPORT</b>' : ''}${e.cached ? ' · cached' : ''}</dd>
+      <dl><dt>Last update</dt><dd>${istClock(rep.stamp)} IST · ${Math.round(rep.ageMin)} min ago${rep.old ? (rep.provider === 'ntes' ? ' · last report, kept until a newer one' : ' · <b>OLD REPORT</b>') : ''}${e.cached ? ' · cached' : ''}</dd>
       ${rep.cancelled ? '<dt>Status</dt><dd><b>Reported cancelled</b></dd>' : ''}
       <dt>Reported at</dt><dd>${esc(rep.current || '—')}${rep.current && data.stations[rep.current] ? ' · ' + esc(data.stations[rep.current][2]) : ''}${rep.eta ? ' (estimated)' : ''}</dd>
       ${lat ? `<dt>Latest event</dt><dd>${esc(lat.event)} ${esc(lat.code)} ${istClock(lat.at)}${lat.delay !== undefined ? ' · ' + (lat.delay ? minutes(lat.delay) + ' late' : 'on time') : ''}</dd>` : '<dt>Latest event</dt><dd>none reported yet</dd>'}
@@ -1011,6 +1011,9 @@ function ageReport(report) {
   report.old = report.ageMin > 30
   return report
 }
+// A report whose delay still stands: an NTES report until a newer one comes or the train leaves the Division;
+// a Loko report read by hand for 30 min.
+const kept = report => !!report && !(report.old && report.provider !== 'ntes')
 // ---------------------------------------------------------------- live refresh (one press = six station feeds)
 const stationFeeds = new StationFeeds()
 const liveRefresh = { running: false, at: 0, step: 0, done: 0, mapTrains: null, problems: [] }
@@ -1133,7 +1136,7 @@ function nltFor(n) {
   const day = suggestedRunDay(n).day
   const visits = new Map(ntes.seen(n, day).map(v => [v.code, v]))
   const rep = currentReport(n)
-  const current = rep && !rep.old && rep.latest && !rep.cancelled ? { code: rep.latest.code, delay: rep.latest.delay } : null
+  const current = kept(rep) && rep.latest && !rep.cancelled ? { code: rep.latest.code, delay: rep.latest.delay } : null
   return nltState({ rows: trainTimeline(n), visits, allow: allowances.get(n), current, outside: data?.meta?.outside || [], origin: data.trains[n]?.origin || null })
 }
 function nltAll() {
@@ -1317,10 +1320,10 @@ function currentReport(n) {
 function reportStatus(number) {
   const report = currentReport(number)
   if (!report) return 'no-report'
-  // NTES boards are up to 90-150 min apart (BRC-GDA, ANND-CBY, PRTN-CTD); keep NTES reports active up to 90 min
-  // to match ntes-live.js FORGET_MS instead of dropping them to no-report at 30 min.
-  const stale = report.provider === 'ntes' ? report.ageMin > 90 : report.old
-  if (stale) return 'no-report'
+  // A train's last NTES report (board, day log or NTES running status) stands until a newer one comes or the
+  // train leaves the Division (it is then no longer active); it is counted in its delay band. A Loko
+  // report a person read by hand still turns old after 30 min.
+  if (report.provider !== 'ntes' && report.old) return 'no-report'
   if (report.cancelled) return 'cancelled'
   return classifyDelay(report)
 }
@@ -2298,7 +2301,7 @@ function drawBoard() {
     const rep=live ? reportFor(e.number,e.origin,e.variant) : null
     const r=boardReading(e,hubCode,feed?.events,rep,ms)
     // No time reported for this station: timetable + the train's current running delay, marked ~.
-    const runDelay=rep && !ageReport(rep).old && !rep.cancelled ? (rep.latest?.delay ?? rep.delay) : null
+    const runDelay=kept(rep && ageReport(rep)) && !rep.cancelled ? (rep.latest?.delay ?? rep.delay) : null
     if(r.actual==null && r.expected==null && !r.state && Number.isFinite(runDelay)){
       const tt=e.abs*1000-19800000
       r.expected=tt+Math.round(runDelay)*60000; r.estimated=true; r.delta=Math.round(runDelay); r.stamp=rep.stamp
