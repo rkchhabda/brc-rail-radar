@@ -223,6 +223,9 @@ def page_tables(ws, tag, codes=None, template=None):
         col = dict(train=n, read=w['t'] if fixed else None, page=tag, x=round(cx(w), 1), half=round(half, 1), ea=ea, tr=tr, to=to_row.get(i), frm=from_row.get(i),
                    stations=[dict(code=blocks[b]['code'], name=blocks[b]['name'][:60], km=blocks[b].get('km'), row=b, minutes=v) for b, v in placed],
                    rows=[dict(code=bl['code'], km=bl.get('km'), name=bl['name'][:60]) for bl in blocks],
+                   times=[[ (round(cy(t), 1), t['t']) for t in sorted(ws, key=cy)
+                            if col_of(t) == i and bl['top'] - 1 < cy(t) < bl.get('stop', bl['end'] + 30) and re.search(r'\d:\d|^P$|^[0-9]{1,2}[:.][0-9]{2}', t['t'])]
+                          for bl in blocks],
                    first=blocks[0]['code'], last=blocks[-1]['code'])
         col['check'] = 'ok' if ea is not None and tr is not None and sum(v for _, v in placed) == ea + tr else 'mismatch'
         out['columns'].append(col)
@@ -251,6 +254,18 @@ def code_column(part, page, x0_pt):
     return out
 
 
+_dir_cache = {}
+def direction(part, page):
+    """'UP' or 'DN' from the page title ("UP TRAINS" / "DN TRAINS" / "DOWN TRAINS"), else None."""
+    if (part, page) not in _dir_cache:
+        words = [w['t'].upper().strip('.,[]') for w in sorted(tsv_words(f'ocr/p{part}_{page:03d}.tsv'), key=lambda w: (round(cy(w) / 4), w['x0'])) if w['y0'] < 220]
+        d = None
+        for a, b in zip(words, words[1:]):
+            if b.startswith('TRAIN') and a in ('UP', 'DN', 'DOWN'): d = 'UP' if a == 'UP' else 'DN'; break
+        _dir_cache[(part, page)] = d
+    return _dir_cache[(part, page)]
+
+
 def main():
     import glob, os
     pages = []
@@ -273,15 +288,26 @@ def main():
         first[(part, page)] = (ws, page_tables(ws, f'P{part}-{page}'))
     for (part, page), (ws, t) in sorted(first.items()):
         if t and (t.get('layout') == 'facing' or 'no station rows' in t['problems']):
-            nxt = first.get((part, page + 1), (None, None))[1]
-            tmpl = nxt and nxt.get('template')
+            # the facing page's rows come from a neighbouring left-hand page of the same direction
+            tmpl, best = None, None
+            nums = [w for w in ws if is_train(w['t']) and w['y0'] < 220]
+            own = [c for _, c in sorted(code_column(part, page, max(w['x1'] for w in nums) + 10))] if nums else []
+            for nb in (page + 1, page - 1):
+                cand = first.get((part, nb), (None, None))[1]
+                if not (cand and cand.get('template')): continue
+                order = [b['code'] for b in cand['template'][0]]
+                pos = [order.index(c) for c in own if c in order]
+                agree = sum(b > a for a, b in zip(pos, pos[1:])) - sum(b < a for a, b in zip(pos, pos[1:]))
+                d_ok = (direction(part, nb) == direction(part, page)) if direction(part, nb) and direction(part, page) else None
+                score = (d_ok is not False, agree, d_ok is True, nb == page + 1)
+                if best is None or score > best: best, tmpl = score, cand['template']
             if tmpl: t = page_tables(ws, f'P{part}-{page}', template=tmpl)
             else:
                 nums = [w for w in ws if is_train(w['t']) and w['y0'] < 220]
                 t = page_tables(ws, f'P{part}-{page}', codes=code_column(part, page, max(w['x1'] for w in nums) + 10))
                 t['problems'].append('rows from code column')
         if t:
-            t.pop('template', None); pages.append(t)
+            pages.append({k: v for k, v in t.items() if k != 'template'})   # keep the template for the next facing page
     json.dump(pages, open('pages.json', 'w'), indent=1)
     cols = [c for p in pages for c in p['columns']]
     print('timetable pages', len(pages), '| train columns', len(cols),
