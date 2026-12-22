@@ -21,6 +21,7 @@
     <div class="kpi late30" role="button" tabindex="0" data-kpi="late-30"><span id="kpi-late30">–</span><small>&gt;10–30 min</small></div>
     <div class="kpi late31" role="button" tabindex="0" data-kpi="late-31"><span id="kpi-late31">–</span><small>&gt;30 min</small></div>
     <div class="kpi grey" role="button" tabindex="0" data-kpi="no-report"><span id="kpi-noreport">–</span><small>No report</small></div>
+    <div class="kpi nlt" role="button" tabindex="0" data-kpi="nlt"><span id="kpi-nlt">–</span><small>NLT at risk</small></div>
   </div>
   <div class="clock"><time id="date"></time><time id="clock"></time><small>IST</small></div>
 </header>
@@ -43,7 +44,6 @@
         </table>
         <div class="coverage-line"><span id="coverage">Coverage –</span><span id="right-percent">RT% –</span></div>
         <div class="coverage-meta"><span id="last-report">Last update –</span><span id="unassigned">Unassigned –</span></div>
-        <div id="interchange" aria-live="polite"></div>
         <div id="exit-lines" hidden>
           <button type="button" class="y-pick" id="exit-rt" data-ylist="exit">Exit RT –</button>
           <button type="button" class="y-pick" id="exit-est" data-ylist="exit" data-ykind="estimated">Estimated exits –</button>
@@ -104,6 +104,7 @@
     <button id="open-perf"><svg viewBox="0 0 24 24" aria-hidden="true" class="rail-icon"><path d="M4 3v17h17M8 15v-5M13 15V5M18 15V8"/></svg>Section performance</button>
     </details>
     <details class="side-sec"><summary>Train colour index</summary><div id="legend"></div></details>
+    <details class="side-sec" id="interchange-sec"><summary>Expected at interchange · next 6 h</summary><div id="interchange" aria-live="polite"></div></details>
     <div id="retired-controls" hidden aria-hidden="true">
     <label>Map mode
       <select id="mode"><option value="geo">Geographical</option><option value="schematic">Schematic (Control Office)</option></select>

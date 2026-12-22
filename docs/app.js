@@ -10,6 +10,7 @@ import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS, interchangeRo
 import { DelayTrail } from './delay-trail.js?v=d1'
 import { eventsToReport } from './live-day.js?v=ld1'
 import { allowanceIndex, delayAhead } from './allowances.js?v=al1'
+import { nltState } from './nlt.js?v=nlt1'
 import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n4'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
@@ -441,7 +442,9 @@ function frame(force) {
       const entry = report && { report }
       rect.setAttribute('fill', entry?.report?.cancelled ? '#adb5bd' : entry?.report?.old ? '#ff922b' : entry ? '#63d3bc' : '#7f8c8d')
     } else rect.setAttribute('fill', colorOf(data.trains[it.n]?.category))
-    g.setAttribute('class', [it.r.leg[7] ? 'fb' : 'wtt', it.r.halted ? 'halt' : '', it.n === selTrain ? 'sel' : '', kpiKeep && !kpiKeep.has(it.n) ? 'kpi-dim' : ''].join(' '))
+    const nltS = nltAll().get(it.n)?.status
+    g.setAttribute('class', [it.r.leg[7] ? 'fb' : 'wtt', it.r.halted ? 'halt' : '', it.n === selTrain ? 'sel' : '', kpiKeep && !kpiKeep.has(it.n) ? 'kpi-dim' : '',
+      nltS === 'red' || nltS === 'amber' ? 'nlt-' + nltS : ''].join(' '))
     g.leader.classList.toggle('kpi-dim', !!kpiKeep && !kpiKeep.has(it.n))
     if (it.n === selTrain) $('traffic').append(g)
   }
@@ -1122,12 +1125,40 @@ async function pollNtes() {
   health(); frame(true)
 }
 
+// ---------------------------------------------------------------- NLT: the Division's own punctuality (nlt.js)
+// Judged between the interchanges GDA, ST and GER from the NTES boards (live, today's runs only).
+let nltCache = { at: 0, map: new Map() }
+function nltFor(n) {
+  if (!live || runMode !== 'now' || !NTES_API) return null
+  const day = suggestedRunDay(n).day
+  const visits = new Map(ntes.seen(n, day).map(v => [v.code, v]))
+  const rep = currentReport(n)
+  const current = rep && !rep.old && rep.latest && !rep.cancelled ? { code: rep.latest.code, delay: rep.latest.delay } : null
+  return nltState({ rows: trainTimeline(n), visits, allow: allowances.get(n), current, outside: data?.meta?.outside || [], origin: data.trains[n]?.origin || null })
+}
+function nltAll() {
+  const now = Date.now()
+  if (now - nltCache.at < 5000) return nltCache.map
+  const map = new Map()
+  for (const [n, r] of runs) { if (outsideLeg(r.leg)) continue; const s = nltFor(n); if (s) map.set(n, s) }
+  nltCache = { at: now, map }
+  return map
+}
+const NLT_TEXT = { red: 'Cannot be NLT', amber: 'Allowance nearly used', ok: 'On course', nlt: 'NLT', lost: 'Lost time', waiting: 'Not judged yet' }
+
 // ---------------------------------------------------------------- KPI tiles: list and locate trains
 const KPI_TITLE = { active: 'Active trains', up: 'UP trains', down: 'DOWN trains', unknown: 'Direction not set', right: 'Right time',
-  'late-10': 'Late 1–10 min', 'late-30': 'Late 11–30 min', 'late-31': 'Late over 30 min', 'no-report': 'No report' }
+  'late-10': 'Late 1–10 min', 'late-30': 'Late 11–30 min', 'late-31': 'Late over 30 min', 'no-report': 'No report',
+  nlt: 'NLT at risk (Division punctuality: not losing time between GDA, ST and GER)' }
 let kpiOpen = null, kpiKeep = null   // trains of the open KPI tile; the map dims the rest
 function kpiTrains(kind) {
   const out = []
+  if (kind === 'nlt') {
+    for (const [n, s] of nltAll()) if (s.status === 'red' || s.status === 'amber') {
+      const r = runs.get(n); if (r) out.push({ n, leg: r.leg, nlt: s, delay: s.delay, near: currentReport(n)?.latest?.code || null })
+    }
+    return out.sort((a, b) => (a.nlt.status === b.nlt.status ? 0 : a.nlt.status === 'red' ? -1 : 1) || a.nlt.inHand - b.nlt.inHand || a.n.localeCompare(b.n))
+  }
   for (const [n, r] of runs) {
     if (outsideLeg(r.leg)) continue
     const status = reportStatus(n), dir = directionOfLeg(r.leg)
@@ -1148,6 +1179,20 @@ function renderKpiPop() {
   if (!kpiOpen) { pop.hidden = true; dimMarkers(null); document.querySelectorAll('.kpi.on').forEach(k => k.classList.remove('on')); return }
   const list = kpiTrains(kpiOpen)
   dimMarkers(new Set(list.map(x => x.n)))
+  if (kpiOpen === 'nlt') {
+    const rowsN = list.map(x => { const s = x.nlt
+      return `<tr class="nlt-${s.status}"><td><button type="button" data-kpi-train="${esc(x.n)}">${esc(x.n)}</button></td>
+      <td class="kp-name">${esc(data.trains[x.n]?.name || '')}</td>
+      <td>${esc(s.entry.code)} ${s.entry.kind === 'origin' ? 'start' : lateHM(s.entryDelay)}</td><td>${x.near ? esc(x.near) + ' ' : ''}${lateHM(s.delay)}</td>
+      <td>${s.ahead} of ${s.total}</td><td>${esc(s.exit.code)} ~${lateHM(s.projected)}</td><td><b>${s.inHand < 0 ? s.inHand : '+' + s.inHand}</b></td><td>${esc(NLT_TEXT[s.status])}</td></tr>` }).join('')
+    const htmlN = `<header><b>${esc(KPI_TITLE.nlt)}</b> · ${list.length} trains <button type="button" data-kpi-close aria-label="Close">×</button></header>
+      ${list.length ? `<table><thead><tr><th>Train</th><th>Name</th><th title="Delay when received from the neighbouring division">Received</th><th>Now</th><th title="WTT EA+TR minutes still ahead, of the run's total">Allowance left</th><th title="Best possible delay at hand-over, using all allowance ahead">Hand-over</th><th title="Entry delay + allowance ahead − delay now, in minutes: below 0 the train cannot be NLT">In hand</th><th></th></tr></thead><tbody>${rowsN}</tbody></table>` : '<p>No train is at risk of losing time in the Division now.</p>'}
+      <p class="hint">NLT = handed over no later than received (GDA, ST, GER). Amber: 75% of the run's EA+TR used. Red: late even if all allowance ahead is made up. Trains without a time at their entry point are not judged.</p>`
+    if (pop._html !== htmlN) { pop.innerHTML = htmlN; pop._html = htmlN }
+    pop.hidden = false
+    document.querySelectorAll('.kpi').forEach(k => k.classList.toggle('on', k.dataset.kpi === kpiOpen))
+    return
+  }
   const rows = list.map(x => `<tr><td><button type="button" data-kpi-train="${esc(x.n)}">${esc(x.n)}</button></td>
     <td class="kp-name">${esc(data.trains[x.n]?.name || '')}</td><td>${esc(x.leg[1])} → ${esc(x.leg[2])}</td>
     <td>${x.near ? 'near ' + esc(x.near) : '—'}</td><td class="${x.delay > 30 ? 'late31' : x.delay > 10 ? 'late30' : x.delay > 0 ? 'late10' : ''}">${x.delay == null ? '—' : lateHM(x.delay)}</td></tr>`).join('')
@@ -1227,7 +1272,7 @@ function renderInterchange() {
       ${rows.length ? `<table class="ic-table"><thead><tr><th>Train</th><th>TT</th><th>Expected</th><th>Late</th><th></th></tr></thead><tbody>${body}</tbody></table>${rows.length > 12 ? `<small>+${rows.length - 12} more in the next ${IC_HOURS} hours</small>` : ''}`
         : `<small>${ntes.fresh() ? `None expected in the next ${IC_HOURS} hours.` : 'Waiting for NTES data.'}</small>`}</details>`
   }).join('')
-  const html = `<h3 class="ic-head">Expected at interchange · next ${IC_HOURS} h</h3>${parts}<small class="hint">~ = expected (timetable + delay). Updated automatically from the NTES boards of ST, ADI and GDA.</small>`
+  const html = `${parts}<small class="hint">~ = expected (timetable + delay). Updated automatically from the NTES boards of ST, ADI and GDA.</small>`
   if (box._html !== html) { box.innerHTML = html; box._html = html }
 }
 setInterval(renderInterchange, 5000)
@@ -1312,6 +1357,11 @@ function updateManagementAndDashboard() {
   $('kpi-late30').textContent = counts['late-30']
   $('kpi-late31').textContent = counts['late-31']
   $('kpi-noreport').textContent = counts['no-report']
+  if ($('kpi-nlt')) {
+    const all = [...nltAll().values()], red = all.filter(s => s.status === 'red').length, amber = all.filter(s => s.status === 'amber').length
+    $('kpi-nlt').textContent = live && runMode === 'now' && NTES_API ? red + amber : '–'
+    $('kpi-nlt').parentElement.title = `NLT at risk: ${red} cannot be NLT, ${amber} with most of their EA+TR used. Judged between GDA, ST and GER.`
+  }
   if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
     kpis.forEach((el,i)=>{
       if(prior[i]!==el.textContent && prior[i]!=='–')
@@ -2658,8 +2708,7 @@ function renderSupervisor(){
       ${report?'<small>Updated '+format(report.stamp)+(report.source&&report.source!=='live'?' · '+esc(report.source):'')+(event?.event==='running'&&event.next?' · next '+esc(event.next):'')+'</small>':''}</td>
       <td>${format(scheduled)}</td><td>${actualText}</td><td>${signed}</td>
       <td>${last?.avg!=null?Math.round(last.avg)+'<small>'+esc(last.a)+'–'+esc(last.b)+' · '+format(last.at)+'</small>':'—'}</td>
-      <td class="formation">${formation==='—'?'—':'<details><summary>View</summary>'+esc(formation)+'</details>'}</td>
-      <td>${live&&!feed?'<button data-query="'+esc(key)+'" '+(e?.status==='loading'?'disabled':'')+'>Check</button>':'—'}</td></tr>`
+      <td class="formation">${formation==='—'?'—':'<details><summary>View</summary>'+esc(formation)+'</details>'}</td></tr>`
     buckets[direction].push({body,start:day0*DAY+l[3]})
   }
   changes.update(membership,ms)
@@ -2668,7 +2717,7 @@ function renderSupervisor(){
   const html=grid?fourBoards(buckets,dir):Object.entries(buckets).map(([name,rows])=>{
     if((dir && dir!==name) || (!dir && !rows.length && name==='UNASSIGNED')) return ''
     return `<section data-dir="${name}"><h3>${name==='UNASSIGNED'?'Direction unassigned':name} · ${rows.length}</h3>
-      ${rows.length?`<table><thead><tr><th>Train</th><th>Scheduled leg</th><th>Last event</th><th>TT</th><th>Actual</th><th>Δ min</th><th>AVG</th><th>Coaches</th><th>Report</th></tr></thead><tbody>${rows.sort((a,b)=>a.start-b.start).map(x=>x.body).join('')}</tbody></table>`:'<p>No active trains for this selection.</p>'}</section>`
+      ${rows.length?`<table><thead><tr><th>Train</th><th>Scheduled leg</th><th>Last event</th><th>TT</th><th>Actual</th><th>Δ min</th><th>AVG</th><th>Coaches</th></tr></thead><tbody>${rows.sort((a,b)=>a.start-b.start).map(x=>x.body).join('')}</tbody></table>`:'<p>No active trains for this selection.</p>'}</section>`
   }).join('')
   const box=$('su-body')
   if(box._last!==html){
