@@ -8,7 +8,10 @@ STATIONS = SNAP['stations']                     # code -> [lon, lat, name, ...]
 TRAINS = set(SNAP['trains'])
 
 # Header rows read by eye where OCR missed train numbers (Vadodara WTT 2026 page 195 = part 2 page 41).
-HEADERS = {'P2-41': ['69124', '19320', '20936', '69134', '69146', '69190', '09150', '69136', '69126', '69148']}
+# Train numbers misread by OCR, checked against the page image.
+TRAIN_FIX = {('P1-17', '12233'): '12283', ('P2-21', '39050'): '59050'}
+HEADERS = {'P2-41': ['69124', '19320', '20936', '69134', '69146', '69190', '09150', '69136', '69126', '69148'],
+           'P1-109': ['82901', '22970', '20909', '19577', '22951', '12989', '20484', '12490', '69107', '20907']}
 
 PAGE_RE = re.compile(r'<page width="([\d.]+)" height="([\d.]+)">(.*?)</page>', re.S)
 WORD_RE = re.compile(r'xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<')
@@ -113,8 +116,17 @@ def page_tables(ws, tag, codes=None, template=None):
     half = (min(gaps) if gaps else 60) / 2
     col_of = lambda w: next((i for i, c in enumerate(centres) if abs(cx(w) - c) <= half * 0.95), None)
     # A page may continue into the next division ("AHMEDABAD DIVISION") with its own totals: stop there.
-    div = [cy(w) for w in ws if w['t'].strip('.,') == 'DIVISION' and cy(w) > head[0]['y1'] + 60]
-    if div: ws = [w for w in ws if cy(w) < min(div) - 2]
+    # Keep the Vadodara Division part: above an "AHMEDABAD DIVISION" heading, or below a "VADODARA DIVISION" one
+    # (with the header rows, which are above both parts).
+    div = [w for w in ws if w['t'].strip('.,') == 'DIVISION' and cy(w) > head[0]['y1'] + 60]
+    if div:
+        y = min(cy(w) for w in div)
+        ours = any(re.match(r'VAD', v['t'].upper()) and abs(cy(v) - y) < 4 for v in ws)
+        if ours:
+            hm = min((cy(w) for w in ws if w['t'].lower().startswith('h.m') and cy(w) < y), default=head[0]['y1'] + 40)
+            ws = [w for w in ws if cy(w) <= hm + 4 or cy(w) > y + 4]
+        else:
+            ws = [w for w in ws if cy(w) < y - 2]
     timeish = [w for w in ws if re.search(r'\d:\d|\d\d\.\d\d|^[.\-\u2014_]{2,}$|\.\.', w['t'])]
     in_cols = lambda w: col_of(w) is not None
     # 2. Summary rows: labelled on left-hand pages; on facing pages the three rows of figures below the
@@ -144,6 +156,11 @@ def page_tables(ws, tag, codes=None, template=None):
                 if v is not None: vals[i] = v
         return vals
     ea_row, tr_row = row_values(y_ea), row_values(y_tr)
+    # "To page" row just below TR, and the "From page" row in the header (for following each train).
+    below = sorted(set(round(cy(w)) for w in ws if in_cols(w) and y_tr + 5 < cy(w) < y_tr + 22 and re.fullmatch(r'\d{1,3}', w['t'])))
+    to_row = row_values(below[0]) if below else {}
+    fl = [cy(w) for w in ws if w['x1'] < centres[0] - half and re.match(r'(?i)page', w['t']) and cy(w) < y_ea - 60]
+    from_row = row_values(fl[0]) if fl else {}
     # Station rows start below the last header row: "Normal/Max. Load" and the "H.M." line under it.
     hdr = [cy(w) + (10 if '/' in w['t'] else 0) for w in ws if ((w['t'].lower().startswith('h.m') or re.fullmatch(r'\d{1,2}/\d{1,2}', w['t'])) and in_cols(w)) or
            (w['x1'] < centres[0] - half and re.match(r'(?i)(load|normal|speed|page|days|operation)', w['t']))]
@@ -199,10 +216,11 @@ def page_tables(ws, tag, codes=None, template=None):
         if any(t is not w and abs(cy(t) - y) < 3 and (0 <= t['x0'] - w['x1'] < 4 or 0 <= w['x0'] - t['x1'] < 4) and re.search(r'\d', t['t']) for t in ws): continue
         cells[i].append((b, v))
     for i, w in enumerate(head):
-        n, fixed = train_no(w['t']), False   # tesseract reads the printed numbers reliably; keep them as printed
+        n = train_no(w['t']); fixed = (tag, n) in TRAIN_FIX
+        n = TRAIN_FIX.get((tag, n), n)
         ea, tr = ea_row.get(i), tr_row.get(i)
         placed = sorted(cells.get(i, []))
-        col = dict(train=n, read=w['t'] if fixed else None, page=tag, ea=ea, tr=tr,
+        col = dict(train=n, read=w['t'] if fixed else None, page=tag, x=round(cx(w), 1), half=round(half, 1), ea=ea, tr=tr, to=to_row.get(i), frm=from_row.get(i),
                    stations=[dict(code=blocks[b]['code'], name=blocks[b]['name'][:60], km=blocks[b].get('km'), row=b, minutes=v) for b, v in placed],
                    rows=[dict(code=bl['code'], km=bl.get('km'), name=bl['name'][:60]) for bl in blocks],
                    first=blocks[0]['code'], last=blocks[-1]['code'])

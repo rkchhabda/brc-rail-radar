@@ -19,7 +19,8 @@ for pg in pages:
     for c in pg['columns'][:1]:
         for r in c['rows']:
             if r['code'] and r['km'] is not None: votes[r['km']][r['code']] += 1
-KM = {km: v.most_common(1)[0][0] for km, v in votes.items() if v.most_common(1)[0][1] >= 2 or len(v) == 1}
+# Main line only (km from CCG): branch lines restart at 0 at BRC and at ANND, so their km figures collide.
+KM = {km: v.most_common(1)[0][0] for km, v in votes.items() if km >= 200 and (v.most_common(1)[0][1] >= 2 or len(v) == 1)}
 CODE_KM = {}
 for km, c in KM.items(): CODE_KM.setdefault(c, []).append(km)
 CODE_KM = {c: sorted(v)[len(v) // 2] for c, v in CODE_KM.items()}
@@ -32,6 +33,39 @@ for leg in sorted(SNAP['legs'], key=lambda l: (l[0], l[3])):
     s = seq[leg[0]]
     for c in (leg[1], leg[2]):
         if c not in s: s.append(c)
+
+# Station order of each WTT section (DN direction), for figures read by eye (manual.json).
+LINES = [l.split() for l in (
+    'ST URN KSE GTX SYN KIM KSB HAT PAO AKV BH', 'BH CVJ NIU VRE PLJ LKD MYG KSPR ITA VRM MPR VS BRC',
+    'BRC BRCY BJW KRCA RNO NDR VDA ADD VXD ANND KBRV UTD ND', 'ND GTE MHD NEP KANJ BJD GER',
+    'BRC BRCY CYI PIO SMLA CPN BKRL DRL KRSA GDA', 'ANND SNA BAJ OD UMH DK TAS AGCI SVL TBA TUWA VKG GDA',
+    'BRC VS PRTN KEP KDHL BIL TWV DB VRJ CDD MORY TKWA GDWR EKNR',
+    'DB VAN AMLP SAK CCP JJW BDE JBU SSKL PAVI TJH PQT CTD PLRD MTSI ABRV ARPR KADA JOBT',
+    'ANND VLYN KRYR AGAS BHAL PTD PNDR NTN TRP YVP SAY KLWD CBY')]
+ALIAS = {'TWA': 'TUWA'}
+MANUAL = json.load(open('manual.json'))
+
+def manual_target(n, point, rows):
+    """Next radar station on train n's route from WTT point `point`, along the section of this page."""
+    point = ALIAS.get(point, point)
+    page_codes = [ALIAS.get(c, c) for c in (code_of(r) for r in rows) if c]
+    for line in LINES:
+        if point not in line: continue
+        idx = [line.index(c) for c in page_codes if c in line]
+        if len(idx) >= 2: d = 1 if idx[-1] >= idx[0] else -1
+        else:   # direction from the train's own route: on this line, else by main-line km
+            on = [line.index(c) for c in seq[n] if c in line]
+            km = [CODE_KM[c] for c in seq[n] if c in CODE_KM]
+            d = (1 if on[-1] > on[0] else -1) if len(on) >= 2 else (1 if len(km) < 2 or km[-1] > km[0] else -1)
+        i = line.index(point)
+        while 0 <= i < len(line):
+            if line[i] in seq[n]: return line[i]
+            i += d
+        if point in CODE_KM:   # beyond this section: nearest timing point ahead by km
+            kp = CODE_KM[point]
+            ahead = sorted(((CODE_KM[c] - kp) * d, c) for c in seq[n] if c in CODE_KM and (CODE_KM[c] - kp) * d >= 0)
+            if ahead: return ahead[0][1]
+    return None
 
 def resolve(c):
     """Placed figures for one column -> (figures, status)."""
@@ -62,21 +96,42 @@ def split(figs, ea):
                 return [('EA' if i in comb else 'TR') for i in range(len(figs))]
     return None
 
+# WTT footnotes: "The train no. 16506 will run with the revised number 20686 w.e.f. 21-02-2026" etc.
+RENUMBER = {'16505': '20685', '16506': '20686', '16507': '20693', '16508': '20694'}
 out, report = collections.defaultdict(list), collections.Counter()
 detail = []
 for pg in pages:
     for c in pg['columns']:
-        figs, status = resolve(c)
+        man = MANUAL.get(pg['tag'] + '|' + c['train'])
+        if man:
+            c = dict(c, ea=man['ea'], tr=man['tr'])
+            figs = [dict(point=f[0], minutes=f[1], unread=len(f) > 2, row=k) for k, f in enumerate(man['figs'])]   # listed in route order
+            status = 'read by eye' + (' (WTT figures and totals differ)' if man.get('conflict') else '')
+        else:
+            figs, status = resolve(c)
         report[status.split(' ')[0] if status != 'ok' else 'ok'] += 1
-        n = c['train']
+        n = RENUMBER.get(c['train'], c['train']) if c['train'] not in seq else c['train']
         detail.append(dict(page=pg['tag'], train=n, ea=c['ea'], tr=c['tr'], status=status))
         if figs is None or n not in seq: continue
         kinds = split(figs, c['ea'])
+        if kinds is None and man:   # figures and totals differ on the page: EA from the section end first
+            left, kinds = c['ea'], []
+            for f in sorted(figs, key=lambda f: 0):
+                kinds.append('TR')
+            for i in sorted(range(len(figs)), key=lambda i: -i):
+                if figs[i]['minutes'] <= left: kinds[i] = 'EA'; left -= figs[i]['minutes']
         if kinds is None:
             report['ea split failed'] += 1; continue
         rows = c['rows']
         for f, kind in zip(figs, kinds):
             # next radar station on this train's route, from this WTT point on
+            if 'point' in f:
+                target = manual_target(n, f['point'], rows)
+                if target is None:
+                    report['no radar station after point'] += 1; continue
+                out[n].append(dict(at=target, kind=kind, minutes=f['minutes'], point=f['point'], page=pg['tag'],
+                                   note='printed total not shown at a station; placed at section end' if f.get('unread') else None))
+                continue
             target = next((code_of(rows[r]) for r in range(f['row'], len(rows)) if code_of(rows[r]) in seq[n]), None)
             if target is None:   # the train's next timing point is beyond this page: nearest ahead by km
                 kp, kl, kf = rows[f['row']]['km'], rows[-1]['km'], rows[0]['km']
