@@ -110,12 +110,12 @@ test("another day's run of the same number keeps its own timetable", () => {
   assert.equal(delayedState(legs[0], at('2026-12-20T21:10'), run).delay, undefined)
 })
 
-test('a train that leaves the boards keeps its delay for 90 minutes', () => {
+test('a train that leaves the boards keeps its last report until it leaves the Division', () => {
   const l = load(row({ status: 'Departed', actualArrival: '21:48', actualDeparture: '21:51' }))
-  l.add(feed(), trains, now + 60 * 60_000)
-  assert.ok(l.shift('12951', now + 60 * 60_000))
-  l.add(feed(), trains, now + 91 * 60_000)
-  assert.equal(l.shift('12951', now + 91 * 60_000), null)
+  l.add(feed(), trains, now + 3 * 60 * 60_000)
+  assert.ok(l.shift('12951', now + 3 * 60 * 60_000), 'kept past 90 min (the delayed timetable decides when it has left)')
+  l.add(feed(), trains, now + 13 * 60 * 60_000)
+  assert.equal(l.shift('12951', now + 13 * 60 * 60_000), null, 'a run never seen again is dropped in the end')
 })
 
 test('the station board shows NTES expected times as expected, not actual', () => {
