@@ -162,6 +162,12 @@ test('day log: stations passed today join the NTES report with actual times', as
   assert.equal(rep.latest.event, 'expected'); assert.equal(rep.delay, 30)
   assert.equal(l.report('69190', day - 1), null, 'another run date')
   assert.throws(() => l.addLog({}, tr))
+  // a train passing GER has no day number there: its neighbour's is used
+  const pass = readLogEvent({ trainNumber: '12901', station: 'GER', status: 'Departed', scheduledArrival: '2026-12-22T05:10+05:30',
+    actualArrival: '2026-12-22T05:31+05:30', scheduledDeparture: '2026-12-22T05:10+05:30', actualDeparture: '2026-12-22T05:31+05:30' },
+    { '12901': { tr_days: { ST: 0, BRC: 0, ND: 1, ADI: 1 } } })
+  assert.equal(pass.code, 'GER'); assert.equal(Math.round((pass.actDep - pass.schDep) / 60000), 21)
+  assert.equal(pass.start, Math.floor((Date.parse('2026-12-22T05:10+05:30') / 1000 + 19800) / 86400) - 1)
 })
 
 test('day-log fallback keeps departed trains reported after refresh and preserves last known times', () => {

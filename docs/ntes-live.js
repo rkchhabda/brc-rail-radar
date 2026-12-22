@@ -69,8 +69,17 @@ export function readTrain(t, trains, now = Date.now()) {
 
 // One day-log event (GET /api/events) → an observed station visit, or null. The log keeps full
 // IST date-times, so the run's origin day follows from the timetable day offset of that station.
+// A station a train only passes has no day number of its own: take its neighbour's (GER: the backend
+// logs trains passing GER from NTES running status). A run crossing midnight just there is not matched.
+const NEAR = { GER: ['ND', 'ADI', 'VTA', 'MAN', 'MHD', 'ANND', 'BRC'] }
+function dayOffset(days, code) {
+  if (days?.[code] != null) return days[code]
+  const near = (NEAR[code] || []).find(c => days?.[c] != null)
+  return near ? days[near] : undefined
+}
+
 export function readLogEvent(e, trains) {
-  const number = e?.trainNumber, code = e?.station, offset = trains[number]?.tr_days?.[code]
+  const number = e?.trainNumber, code = e?.station, offset = dayOffset(trains[number]?.tr_days, code)
   if (!/^\d{5}$/.test(number ?? '') || !code || offset == null || e.status === 'Cancelled') return null
   const t = v => { const ms = Date.parse(v ?? ''); return Number.isFinite(ms) ? ms : null }
   const schArr = t(e.scheduledArrival), schDep = t(e.scheduledDeparture)
