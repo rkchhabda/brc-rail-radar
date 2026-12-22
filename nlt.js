@@ -56,21 +56,22 @@ const late = (act, sch) => act != null && sch != null ? Math.round((act - sch) /
 //   rows: timeline rows; visits: Map(code → { schArr, schDep, actArr, actDep } in ms) from the NTES boards;
 //   allow: Map(code → { ea, tr }) or undefined; current: { code, delay } (latest report), or null.
 // Returns null when the train is not (yet) judged, e.g. no time at its entry point.
-export function nltState({ rows, visits, allow, current, outside = [], origin = null }) {
+// final: the run is over (it has left the Division), so an arrival at the exit stands for the hand-over.
+export function nltState({ rows, visits, allow, current, outside = [], origin = null, final = false }) {
   const pts = nltPoints(rows, outside, origin)
   if (!pts) return null
   const { entry, exit } = pts
   const v = visits.get(entry.code)
   let entryDelay
   if (entry.kind === 'origin') entryDelay = 0
-  else if (entry.kind === 'arr') entryDelay = late(v?.actArr, v?.schArr) ?? null
+  else if (entry.kind === 'arr') entryDelay = late(v?.actArr, v?.schArr) ?? late(v?.actDep, v?.schDep) ?? null  // only a departure logged
   else entryDelay = late(v?.actDep, v?.schDep) ?? null
   if (entryDelay == null) return { status: 'waiting', entry, exit, reason: `no time at ${entry.code} yet` }
   entryDelay = Math.max(0, entryDelay)                  // an early train is received right time
   const total = allowanceBetween(rows, allow, entry.index, exit.index)
   // Handed over: judged.
   const x = visits.get(exit.code)
-  const exitDelay = exit.kind === 'end' ? late(x?.actArr, x?.schArr) : (late(x?.actDep, x?.schDep) ?? (x?.schDep == null ? late(x?.actArr, x?.schArr) : null))
+  const exitDelay = exit.kind === 'end' ? late(x?.actArr, x?.schArr) : (late(x?.actDep, x?.schDep) ?? (x?.schDep == null || final ? late(x?.actArr, x?.schArr) : null))
   if (exitDelay != null && exit.code !== entry.code) {
     const lost = Math.max(0, exitDelay) - entryDelay
     return { status: lost > 0 ? 'lost' : 'nlt', entry, exit, entryDelay, exitDelay, lost, total }
@@ -85,4 +86,19 @@ export function nltState({ rows, visits, allow, current, outside = [], origin = 
   const used = total > 0 ? (total - inHand) / total : (now > entryDelay ? 1 : 0)
   const status = inHand < 0 ? 'red' : now > entryDelay && used >= AMBER_SHARE ? 'amber' : 'ok'
   return { status, entry, exit, entryDelay, delay: now, ahead, total, inHand, projected, used }
+}
+
+// The Division's punctuality so far today: each train once, judged when it has left the Division (or
+// reached its terminal inside) since 00:00 IST. `judged`: [{ n, state, exitAt }] from nltState.
+export function daySummary(judged, fromMs) {
+  const best = new Map()
+  for (const j of judged) {
+    if (!j?.state || !['nlt', 'lost'].includes(j.state.status) || !(j.exitAt >= fromMs)) continue
+    const prior = best.get(j.n)
+    if (!prior || j.exitAt > prior.exitAt) best.set(j.n, j)
+  }
+  const list = [...best.values()].sort((a, b) => b.exitAt - a.exitAt)
+  const lost = list.filter(j => j.state.status === 'lost').length
+  return { list, crossed: list.length, lost, nlt: list.length - lost,
+    pct: list.length ? Math.round(1000 * (list.length - lost) / list.length) / 10 : null }
 }

@@ -10,7 +10,7 @@ import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS, interchangeRo
 import { DelayTrail } from './delay-trail.js?v=d1'
 import { eventsToReport } from './live-day.js?v=ld1'
 import { allowanceIndex, delayAhead } from './allowances.js?v=al1'
-import { nltState } from './nlt.js?v=nlt1'
+import { nltState, daySummary } from './nlt.js?v=nlt3'
 import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n6'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
@@ -1147,15 +1147,57 @@ function nltAll() {
   nltCache = { at: now, map }
   return map
 }
+// Trains that have left the Division (or reached their terminal inside) today, judged NLT or lost time
+// from the day log: received at GDA/ST/GER (or right-time start) against handed over.
+let nltDayCache = { at: 0, sum: null }
+// The stations of one dated run in order, from the timetable (the variant with most legs that runs that day).
+function serviceRows(n, origin) {
+  const byVariant = new Map()
+  for (const l of legs) if (l[0] === n && (l[6] & (1 << weekday(origin))))
+    (byVariant.get(l[13]) || byVariant.set(l[13], []).get(l[13])).push(l)
+  const pick = [...byVariant.values()].sort((a, b) => b.length - a.length)[0]
+  if (!pick) return []
+  pick.sort((a, b) => a[3] - b[3])
+  const rows = [{ code: pick[0][1], arr: null }]
+  for (const l of pick) if (rows.at(-1).code === l[1]) rows.push({ code: l[2], arr: l[4] }); else rows.push({ code: l[1], arr: l[3] }, { code: l[2], arr: l[4] })
+  return rows
+}
+function nltToday() {
+  const now = Date.now()
+  if (nltDayCache.sum && nltDayCache.log === ntes.log && now - nltDayCache.at < 30_000) return nltDayCache.sum
+  const from = (istParts(now).day * DAY - IST_OFFSET) * 1000
+  const judged = [], inside = activeTrainNumbers()
+  if (live && runMode === 'now' && NTES_API) {
+    for (const [n, visitsAll] of ntes.log) {
+      if (!data.trains[n]) continue
+      for (const start of new Set(visitsAll.map(v => v.start))) {
+        const visits = new Map(ntes.seen(n, start).map(v => [v.code, v])), rows = serviceRows(n, start)
+        if (!rows.length) continue
+        const state = nltState({ rows, visits, allow: allowances.get(n), current: null, final: !inside.has(n),
+          outside: data?.meta?.outside || [], origin: data.trains[n]?.origin || null })
+        const x = state && visits.get(state.exit.code)
+        judged.push({ n, state, exitAt: x ? (state.exit.kind === 'end' ? x.actArr : x.actDep ?? x.actArr) : null })
+      }
+    }
+  }
+  nltDayCache = { at: now, log: ntes.log, sum: daySummary(judged, from), waiting: judged.filter(j => j.state?.status === 'waiting' && j.exitAt == null).length }
+  return nltDayCache.sum
+}
 const NLT_TEXT = { red: 'Cannot be NLT', amber: 'Allowance nearly used', ok: 'On course', nlt: 'NLT', lost: 'Lost time', waiting: 'Not judged yet' }
 
 // ---------------------------------------------------------------- KPI tiles: list and locate trains
 const KPI_TITLE = { active: 'Active trains', up: 'UP trains', down: 'DOWN trains', unknown: 'Direction not set', right: 'Right time',
   'late-10': 'Late 1–10 min', 'late-30': 'Late 11–30 min', 'late-31': 'Late over 30 min', 'no-report': 'No report',
-  nlt: 'NLT at risk (Division punctuality: not losing time between GDA, ST and GER)' }
+  nlt: 'NLT at risk (Division punctuality: not losing time between GDA, ST and GER)',
+  'div-pct': 'Division punctuality today (NLT)', crossed: 'Trains that crossed the Division today', lost: 'Trains that lost punctuality in the Division today' }
 let kpiOpen = null, kpiKeep = null   // trains of the open KPI tile; the map dims the rest
 function kpiTrains(kind) {
   const out = []
+  if (kind === 'div-pct' || kind === 'crossed' || kind === 'lost') {
+    for (const j of nltToday().list) if (kind !== 'lost' || j.state.status === 'lost')
+      out.push({ n: j.n, leg: runs.get(j.n)?.leg || null, day: j, delay: j.state.exitDelay })
+    return kind === 'lost' ? out.sort((a, b) => b.day.state.lost - a.day.state.lost || a.n.localeCompare(b.n)) : out
+  }
   if (kind === 'nlt') {
     for (const [n, s] of nltAll()) if (s.status === 'red' || s.status === 'amber') {
       const r = runs.get(n); if (r) out.push({ n, leg: r.leg, nlt: s, delay: s.delay, near: currentReport(n)?.latest?.code || null })
@@ -1182,6 +1224,22 @@ function renderKpiPop() {
   if (!kpiOpen) { pop.hidden = true; dimMarkers(null); document.querySelectorAll('.kpi.on').forEach(k => k.classList.remove('on')); return }
   const list = kpiTrains(kpiOpen)
   dimMarkers(new Set(list.map(x => x.n)))
+  if (kpiOpen === 'div-pct' || kpiOpen === 'crossed' || kpiOpen === 'lost') {
+    const d = nltToday()
+    const rowsD = list.map(x => { const s = x.day.state
+      return `<tr class="nlt-${s.status === 'lost' ? 'red' : 'ok'}"><td><button type="button" data-kpi-train="${esc(x.n)}">${esc(x.n)}</button></td>
+      <td class="kp-name">${esc(data.trains[x.n]?.name || '')}</td>
+      <td>${esc(s.entry.code)} ${s.entry.kind === 'origin' ? 'start' : lateHM(s.entryDelay)}</td>
+      <td>${esc(s.exit.code)} ${lateHM(Math.max(0, s.exitDelay))}</td><td>${fmtTime(x.day.exitAt).slice(0, 5)}</td>
+      <td><b>${s.lost > 0 ? '+' + s.lost : '0'}</b></td><td>${s.status === 'lost' ? 'Lost time' : 'NLT'}</td></tr>` }).join('')
+    const htmlD = `<header><b>${esc(KPI_TITLE[kpiOpen])}</b> · ${list.length} trains · Division ${d.pct == null ? '—' : d.pct + '%'} (${d.nlt}/${d.crossed} NLT) <button type="button" data-kpi-close aria-label="Close">×</button></header>
+      ${list.length ? `<table><thead><tr><th>Train</th><th>Name</th><th title="Delay when received from the neighbouring division, or right-time start">Received</th><th title="Delay when handed over (GDA, ST, GER) or at the terminal inside">Handed over</th><th>At</th><th title="Minutes lost in the Division">Lost</th><th></th></tr></thead><tbody>${rowsD}</tbody></table>` : '<p>No train has crossed the Division with times at both ends yet today.</p>'}
+      <p class="hint">Since 00:00 IST, each train once, when it leaves the Division or reaches its terminal inside. NLT = handed over no later than received; a train starting inside must start right time. Trains without a time at their entry or exit are not counted.</p>`
+    if (pop._html !== htmlD) { pop.innerHTML = htmlD; pop._html = htmlD }
+    pop.hidden = false
+    document.querySelectorAll('.kpi').forEach(k => k.classList.toggle('on', k.dataset.kpi === kpiOpen))
+    return
+  }
   if (kpiOpen === 'nlt') {
     const rowsN = list.map(x => { const s = x.nlt
       return `<tr class="nlt-${s.status}"><td><button type="button" data-kpi-train="${esc(x.n)}">${esc(x.n)}</button></td>
@@ -1364,6 +1422,13 @@ function updateManagementAndDashboard() {
     const all = [...nltAll().values()], red = all.filter(s => s.status === 'red').length, amber = all.filter(s => s.status === 'amber').length
     $('kpi-nlt').textContent = live && runMode === 'now' && NTES_API ? red + amber : '–'
     $('kpi-nlt').parentElement.title = `NLT at risk: ${red} cannot be NLT, ${amber} with most of their EA+TR used. Judged between GDA, ST and GER.`
+  }
+  if ($('kpi-divpct')) {
+    const on = live && runMode === 'now' && NTES_API, d = on ? nltToday() : null
+    $('kpi-divpct').textContent = d?.pct == null ? '–' : d.pct + '%'
+    $('kpi-crossed').textContent = on ? d.crossed : '–'
+    $('kpi-lost').textContent = on ? d.lost : '–'
+    $('kpi-divpct').parentElement.title = d ? `Division punctuality today: ${d.nlt} of ${d.crossed} trains that crossed the Division since 00:00 did not lose time (NLT).` : 'Live NTES data needed'
   }
   if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
     kpis.forEach((el,i)=>{

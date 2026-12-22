@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { nltPoints, allowanceBetween, nltState } from './nlt.js'
+import { daySummary, nltPoints, allowanceBetween, nltState } from './nlt.js'
 
 const T = '2026-12-22T'
 const ms = s => Date.parse(T + s + ':00+05:30')
@@ -67,4 +67,27 @@ test('not judged without a time at the entry point; trains with no allowance fla
   const o = [row('BRC', null, 1), row('ANND', 2, 3), row('GER', 4, null)]
   const s = nltState({ rows: o, allow: new Map([['ANND', { ea: 3, tr: 0 }]]), visits: visits({}), current: { code: 'BRC', delay: 4 } })
   assert.equal(s.entryDelay, 0); assert.equal(s.status, 'red')
+})
+
+test('day summary: each train once, exits since 00:00 only, percentage NLT', () => {
+  const st = status => ({ status })
+  const from = 1000
+  const d = daySummary([
+    { n: '1', state: st('nlt'), exitAt: 2000 }, { n: '2', state: st('lost'), exitAt: 3000 },
+    { n: '3', state: st('nlt'), exitAt: 500 }, { n: '4', state: st('waiting'), exitAt: 2500 },
+    { n: '5', state: st('ok'), exitAt: null }, { n: '1', state: st('lost'), exitAt: 1500 },
+  ], from)
+  assert.deepEqual([d.crossed, d.lost, d.nlt, d.pct], [2, 1, 1, 50])
+  assert.deepEqual(d.list.map(j => j.n), ['2', '1'])
+  assert.equal(daySummary([], from).pct, null)
+})
+
+test('a finished run: arrival at the exit and departure at the entry stand in', () => {
+  const at = h => Date.parse(T + h + ':00+05:30')
+  const rows = [{ code: 'GDA', arr: 1 }, { code: 'BRC', arr: 1 }, { code: 'ST', arr: 1 }]
+  const visits = new Map([['GDA', { code: 'GDA', schDep: at('06:00'), actDep: at('06:20') }],
+    ['ST', { code: 'ST', schArr: at('08:00'), actArr: at('08:15'), schDep: at('08:05'), actDep: null }]])
+  assert.equal(nltState({ rows, visits, allow: null, current: null }).status, 'waiting', 'still running: wait for the departure')
+  const s = nltState({ rows, visits, allow: null, current: null, final: true })
+  assert.deepEqual([s.status, s.entryDelay, s.exitDelay], ['nlt', 20, 15])
 })

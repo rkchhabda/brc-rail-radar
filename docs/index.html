@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BRC Rail Radar · Public Train Movement Dashboard</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 32 32'%3E%3Crect x='-4' y='-4' width='32' height='32' rx='7' fill='%23123d44'/%3E%3Cpath d='M6 17V6Q6 3 12 3T18 6V17H6ZM7 10H17M9 14h.5M14.5 14h.5M9 17l-4 5M15 17l4 5M7 20H17' fill='none' stroke='%2391f7dd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./app.css?v=2026-12-22T090106_0530">
+<link rel="stylesheet" href="./app.css?v=2026-12-22T093142_0530">
 </head>
 <body>
 <div id="banner" role="status"><span>PUBLIC TIMETABLE</span><b>REPORTS ON REQUEST</b><small>Unofficial information · Not for train control</small><a href="./sm/" style="margin-left:.6rem;color:#91f7dd;font-weight:700;text-decoration:none;border:1px solid #2a5f63;border-radius:4px;padding:1px 6px;font-size:.7rem;">SM App</a></div>
@@ -22,6 +22,9 @@
     <div class="kpi late31" role="button" tabindex="0" data-kpi="late-31"><span id="kpi-late31">–</span><small>&gt;30 min</small></div>
     <div class="kpi grey" role="button" tabindex="0" data-kpi="no-report"><span id="kpi-noreport">–</span><small>No report</small></div>
     <div class="kpi nlt" role="button" tabindex="0" data-kpi="nlt"><span id="kpi-nlt">–</span><small>NLT at risk</small></div>
+    <div class="kpi divpct" role="button" tabindex="0" data-kpi="div-pct"><span id="kpi-divpct">–</span><small>Division %</small></div>
+    <div class="kpi" role="button" tabindex="0" data-kpi="crossed" title="Trains that left the Division (or reached their terminal inside) since 00:00, with times at both ends"><span id="kpi-crossed">–</span><small>Crossed today</small></div>
+    <div class="kpi lost" role="button" tabindex="0" data-kpi="lost" title="Of those, trains handed over later than received (or that did not start right time)"><span id="kpi-lost">–</span><small>Lost punct.</small></div>
   </div>
   <div class="clock"><time id="date"></time><time id="clock"></time><small>IST</small></div>
 </header>
@@ -195,6 +198,6 @@
   <input type="file" id="pf-files" accept=".xlsx" multiple hidden>
 </section>
 <div id="kpi-pop" hidden role="dialog" aria-label="Trains in this group"></div>
-<script type="module" src="./app.js?v=2026-12-22T090106_0530"></script>
+<script type="module" src="./app.js?v=2026-12-22T093142_0530"></script>
 </body>
 </html>
