@@ -120,6 +120,7 @@ body.sidebar-collapsed #side-toggle{right:-14px;transform:rotate(180deg)}
 .timing-table{width:100%;border-collapse:collapse;font-size:.62rem}
 .timing-table th,.timing-table td{padding:.12rem .18rem;border-bottom:1px solid #203848;text-align:center}
 .timing-table td:first-child,.timing-table th:first-child{text-align:left}
+.timing-table td.allow{color:#e8c46a;white-space:nowrap;cursor:help}
 .timing-table tr.latest td{background:#203e45}.timing-table tr.stale td{color:#b5a4a4}
 #legend-panel{border-top:1px solid #29485b;margin-top:.35rem}
 #legend-panel #legend{display:grid;grid-template-columns:1fr 1fr;gap:.12rem .35rem;position:static!important;background:transparent!important;border:0!important;padding:.1rem!important;font-size:.68rem!important}

@@ -9,6 +9,7 @@ import { trainHistory } from './trend.js?v=t1'
 import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS, interchangeRows } from './live-monitor.js?v=lm3'
 import { DelayTrail } from './delay-trail.js?v=d1'
 import { eventsToReport } from './live-day.js?v=ld1'
+import { allowanceIndex, delayAhead } from './allowances.js?v=al1'
 import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n4'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
@@ -45,6 +46,9 @@ const liveManager = new LiveDataManager()
 // NTES delays from our own backend. Public site only: the Windows program makes no unasked connections.
 const NTES_API = STATIC ? apiBase(location.search) : null
 const ntes = new NtesLive()
+// WTT 2026 Engineering Allowance / Traffic Recovery minutes per train and station (allowances.js).
+let allowances = new Map()
+fetch('allowances.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(p => { if (p) allowances = allowanceIndex(p) }).catch(() => {})
 const ntesPoll = { at: 0, running: false }
 const liveMode = () => live && $('movement-mode').value === 'live'
 const defaultMovement = () => NTES_API ? 'live' : 'scheduled'
@@ -596,6 +600,8 @@ function trainTimingComparison(n) {
     if (actual == null || scheduledMs == null) return '—'
     return lateHM(Math.round((actual - (scheduledMs - 19800) * 1000) / 60000))
   }
+  const allow = allowances.get(n)
+  const allowCell = code => { const a = allow?.get(code); return a ? `<td class="allow" title="WTT 2026: Engineering Allowance ${a.ea} min + Traffic Recovery ${a.tr} min on the run into ${esc(code)}${a.flag ? ' (partly not legible in the WTT; placed at the end of its section)' : ''}">${a.ea}+${a.tr}${a.flag ? '*' : ''}</td>` : '<td class="allow"></td>' }
   const rows = scheduled.filter((r, i, all) => i === 0 || all[i - 1].code !== r.code).map(r => {
     const actual = scheduled.filter(v => v.code === r.code).length === 1 ? observed.get(r.code) : null
     const arrActual = actual?.arrObserved ? actual.arr : undefined
@@ -619,7 +625,7 @@ function trainTimingComparison(n) {
     const depDelta = depActual !== undefined
       ? (r.dep == null && Number.isFinite(actual.delayDep) ? lateHM(actual.delayDep) : diff(depActual, r.dep))
       : (actual?.dep != null && r.dep != null ? '~' + diff(actual.dep, r.dep) : ahead && r.dep != null ? estDiff(r.dep) : '—')
-    return `<tr class="${stale}${latest}${onLeg}${pass}${ahead && arrActual === undefined && depActual === undefined ? ' est' : ''}"><td><a href="#station=${encodeURIComponent(r.code)}" data-st="${esc(r.code)}">${esc(r.code)}</a></td><td>${formatScheduled(r.arr)}</td><td>${arrAct}</td><td class="exp">${arrExp}</td><td>${arrDelta}</td><td>${formatScheduled(r.dep)}</td><td>${depAct}</td><td class="exp">${depExp}</td><td>${depDelta}</td></tr>`
+    return `<tr class="${stale}${latest}${onLeg}${pass}${ahead && arrActual === undefined && depActual === undefined ? ' est' : ''}"><td><a href="#station=${encodeURIComponent(r.code)}" data-st="${esc(r.code)}">${esc(r.code)}</a></td><td>${formatScheduled(r.arr)}</td><td>${arrAct}</td><td class="exp">${arrExp}</td><td>${arrDelta}</td><td>${formatScheduled(r.dep)}</td><td>${depAct}</td><td class="exp">${depExp}</td><td>${depDelta}</td>${allow ? allowCell(r.code) : ''}</tr>`
   })
   if (!rows.length) return '<p class="hint">No available station comparison.</p>'
   const hasMissingActual = report?.provider === 'ntes' && scheduled.some(r => {
@@ -627,7 +633,7 @@ function trainTimingComparison(n) {
     return !actual?.arrObserved && !actual?.depObserved
   })
   const ntesNote = hasMissingActual ? '<p class="hint">Act shows reported actuals only (NTES polls BRC, ANND, BH, GDA, PRTN, EKNR, ST, ADI). For intermediate halts not yet reported, click <b>Check live report</b> below.</p>' : ''
-  return `${ntesSummary(report)}<table class="timing-table timing-wide"><tr><th>Stn</th><th>TT Arr</th><th>Act Arr</th><th>Exp Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Exp Dep</th><th>Δ</th></tr>${rows.join('')}</table>${est ? `<p class="hint">Exp (~) = timetable time + running delay (${est.prev ? `${est.prev.delay >= 0 ? '+' : ''}${est.prev.delay} min at ${esc(est.prev.code)}, moving to ` : ''}${est.delay >= 0 ? '+' : ''}${est.delay} min${est.atNext ? ', near ' + esc(report.latest.code) + ', next timetabled halt ' + esc(est.rows[est.from].code) : (report.provider === 'ntes' ? ' at ' : ' near ') + esc(report.latest.code)}, ${esc(report.source || 'live report')} ${fmtTime(report.stamp).slice(0, 5)}). Not an actual time.</p>` : ''}${ntesNote}${report ? '' : ntes.sync ? '<p class="hint">No NTES report for this train yet (not on the latest polled boards or day log). Click <b>Check live report</b> below for crowd-sourced Loko timings.</p>' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
+  return `${ntesSummary(report)}<table class="timing-table timing-wide"><tr><th>Stn</th><th>TT Arr</th><th>Act Arr</th><th>Exp Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Exp Dep</th><th>Δ</th>${allow ? '<th title="WTT 2026 Engineering Allowance + Traffic Recovery minutes (time a late train can make up)">EA+TR</th>' : ''}</tr>${rows.join('')}</table>${est ? `<p class="hint">Exp (~) = timetable time + running delay (${est.prev ? `${est.prev.delay >= 0 ? '+' : ''}${est.prev.delay} min at ${esc(est.prev.code)}, moving to ` : ''}${est.delay >= 0 ? '+' : ''}${est.delay} min${est.atNext ? ', near ' + esc(report.latest.code) + ', next timetabled halt ' + esc(est.rows[est.from].code) : (report.provider === 'ntes' ? ' at ' : ' near ') + esc(report.latest.code)}, ${esc(report.source || 'live report')} ${fmtTime(report.stamp).slice(0, 5)}). ${est.allow ? ' Less the WTT EA+TR time ahead.' : ''} Not an actual time.</p>` : ''}${ntesNote}${report ? '' : ntes.sync ? '<p class="hint">No NTES report for this train yet (not on the latest polled boards or day log). Click <b>Check live report</b> below for crowd-sourced Loko timings.</p>' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
 }
 
 // ---------------------------------------------------------------- live reports (click only)
@@ -1047,25 +1053,38 @@ setInterval(showLiveRefresh, 1000)
 
 // Expected time = timetable time + running delay, at the station a train is near and the stations ahead.
 // Times are IST seconds as in trainTimeline(); returns null where the station is not in the timetable.
+// Row of a timeline time (arrival or departure), or -1.
+const rowAt = (tl, s) => tl.findIndex(r => r.arr === s || r.dep === s)
 function estimateFrom(n, report) {
   const ev = report?.latest, fromNtes = report?.provider === 'ntes'
   if (!ev || (ev.event !== 'running' && !fromNtes) || !Number.isFinite(ev.delay)) return null
-  const tl = trainTimeline(n)
+  const tl = trainTimeline(n), allow = allowances.get(n)
+  // Beyond the station the delay refers to, the WTT's EA/TR time ahead is made up first.
+  const ahead = (anchor, d) => s => { const j = rowAt(tl, s); return j < 0 ? d : delayAhead(tl, allow, anchor, d, j) }
   if (fromNtes) { // the delay holds from the reported station on, or from the next one after a departure
     const at = tl.findIndex(r => r.code === ev.code)
-    let from = ev.event === 'departed' ? at + 1 : at, delayAt = () => ev.delay, prev = null
-    if (at < 0 || from >= tl.length) return null
-    // A board passed earlier today (day log): between it and the reported station the delay moves
-    // steadily from the one seen there to the one NTES gives now, so those halts are estimated too.
+    if (at < 0) return null
+    let from = ev.event === 'departed' ? at + 1 : at, delayAt = ahead(at, ev.delay), prev = null
+    if (from >= tl.length) return null
+    // A board passed earlier today (day log): between it and the reported station the delay goes from
+    // the one seen there to the one NTES gives now, so those halts are estimated too. Where NTES expects
+    // time to be made up, it is made up where the WTT allows it; otherwise the change is spread evenly.
     const passed = report.rows.filter(r => r.code !== ev.code && (r.arrObserved || r.depObserved)).at(-1)
     const pi = passed ? tl.findIndex(r => r.code === passed.code) : -1
     const d0 = passed?.depObserved ? passed.delayDep : passed?.delayArr
     const s0 = pi >= 0 ? tl[pi].dep ?? tl[pi].arr : null, s1 = tl[at].arr ?? tl[at].dep
     if (pi >= 0 && pi < at && Number.isFinite(d0) && s0 != null && s1 != null && s1 > s0) {
-      delayAt = s => s <= s0 ? d0 : s >= s1 ? ev.delay : Math.round(d0 + (ev.delay - d0) * (s - s0) / (s1 - s0))
+      const after = delayAt, recover = allow && ev.delay <= d0
+      delayAt = s => {
+        const j = rowAt(tl, s)
+        if (s <= s0) return d0
+        if (j > at || s > s1) return after(s)
+        if (j === at) return ev.delay
+        return recover ? Math.max(ev.delay, delayAhead(tl, allow, pi, d0, j < 0 ? at : j)) : Math.round(d0 + (ev.delay - d0) * (s - s0) / (s1 - s0))
+      }
       from = pi + 1; prev = { code: passed.code, delay: d0 }
     }
-    return { from, at: ev.event === 'departed' ? at + 1 : at, atNext: false, delay: ev.delay, prev, rows: tl, delayAt, add: s => s == null ? null : s + delayAt(s) * 60 }
+    return { from, at: ev.event === 'departed' ? at + 1 : at, atNext: false, delay: ev.delay, prev, allow, rows: tl, delayAt, add: s => s == null ? null : s + delayAt(s) * 60 }
   }
   let i = tl.findIndex(r => r.code === ev.code)
   const atNext = i < 0
@@ -1073,7 +1092,8 @@ function estimateFrom(n, report) {
   // Near a station not in the timetable: the first timetabled halt still ahead at the current delay.
   if (i < 0) { const now = simNow() / 1000 + 19800; i = tl.findIndex(r => (r.arr ?? r.dep) != null && (r.arr ?? r.dep) + ev.delay * 60 >= now) }
   if (i < 0) return null
-  return { from: i, at: i, atNext, delay: ev.delay, prev: null, rows: tl, delayAt: () => ev.delay, add: s => s == null ? null : s + ev.delay * 60 }
+  const delayAt = ahead(atNext ? i - 1 : i, ev.delay)
+  return { from: i, at: i, atNext, delay: ev.delay, prev: null, allow, rows: tl, delayAt, add: s => s == null ? null : s + delayAt(s) * 60 }
 }
 
 // ---------------------------------------------------------------- NTES delays (our backend, public site only)

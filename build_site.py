@@ -12,8 +12,8 @@ from import_wtt import BBOX, TR_CATEGORY, UPSTREAM_SHA, Geometry, basemap, corri
 ROOT = Path(__file__).resolve().parent
 OUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "docs"
 UPSTREAM = Path(os.environ.get("BRC_TRAINRADAR", ROOT.parent / "public-trainradar"))
-FILES = ("app.css", "app.js", "sim.js", "live.js", "live-manager.js", "network-config.js", "yesterday.js", "board-loss.js", "daily-report.js", "trend.js", "pf-chart.js", "station.js", "live-monitor.js", "ntes-live.js", "delay-trail.js", "live-day.js", "exit-distances.json", "board-distances.json")
-KEEP = ("actuals",)  # published daily by build_yesterday.py; kept across site rebuilds
+FILES = ("app.css", "app.js", "sim.js", "live.js", "live-manager.js", "network-config.js", "yesterday.js", "board-loss.js", "daily-report.js", "trend.js", "pf-chart.js", "station.js", "live-monitor.js", "ntes-live.js", "delay-trail.js", "live-day.js", "allowances.js", "allowances.json", "exit-distances.json", "board-distances.json")
+KEEP = ("actuals", "sm")  # actuals: published daily by build_yesterday.py; sm: Station Master app. Kept across site rebuilds
 
 # Stations TrainRadar files under other divisions that the map still needs (see build_public_snapshot).
 BOUNDARY_STATIONS = {"ST", "KBRV", "BJD", "GER",          # ST and GER: ST and GER board boundaries

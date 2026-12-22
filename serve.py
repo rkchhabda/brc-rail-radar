@@ -24,8 +24,8 @@ DB = DATA / "brc.sqlite"
 STARTED = time.time()
 FILES = {"/": (SOURCE / "app.html", "text/html"), "/demo": (SOURCE / "index.html", "text/html"), "/review": (DATA / "review.html", "text/html")}
 for name, mime in [("app.css", "text/css"), ("app.js", "text/javascript"), ("sim.js", "text/javascript"), ("live.js", "text/javascript"),
-                   ("live-manager.js", "text/javascript"), ("network-config.js", "text/javascript"), ("yesterday.js", "text/javascript"), ("board-loss.js", "text/javascript"), ("daily-report.js", "text/javascript"), ("trend.js", "text/javascript"), ("pf-chart.js", "text/javascript"), ("station.js", "text/javascript"), ("live-monitor.js", "text/javascript"), ("ntes-live.js", "delay-trail.js", "live-day.js", "text/javascript"), ("live-day.js", "text/javascript"), ("delay-trail.js", "text/javascript"),
-                   ("exit-distances.json", "application/json"), ("board-distances.json", "application/json"), ("style.css", "text/css"),
+                   ("live-manager.js", "text/javascript"), ("network-config.js", "text/javascript"), ("yesterday.js", "text/javascript"), ("board-loss.js", "text/javascript"), ("daily-report.js", "text/javascript"), ("trend.js", "text/javascript"), ("pf-chart.js", "text/javascript"), ("station.js", "text/javascript"), ("live-monitor.js", "text/javascript"), ("ntes-live.js", "text/javascript"), ("live-day.js", "text/javascript"), ("delay-trail.js", "text/javascript"), ("allowances.js", "text/javascript"),
+                   ("exit-distances.json", "application/json"), ("allowances.json", "application/json"), ("board-distances.json", "application/json"), ("style.css", "text/css"),
                    ("motion.mjs", "text/javascript"), ("app.mjs", "text/javascript")]:
     FILES["/" + name] = SOURCE / name, mime
 _cache = {"mtime": None, "body": None}
