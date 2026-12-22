@@ -617,3 +617,10 @@ nav#side{width:400px}
   #kpi-pop{min-width:0;width:calc(100vw - 1rem);top:auto;bottom:.5rem;max-height:55vh;font-size:.8rem}
   #kpi-pop .kp-name{display:none}
 }
+
+/* NLT (not losing time) */
+.kpi.nlt span{color:#ff8787}
+#traffic g.nlt-amber rect{stroke:#ffb020;stroke-width:3px;paint-order:stroke}
+#traffic g.nlt-red rect{stroke:#ff3b3b;stroke-width:3.5px;paint-order:stroke}
+#kpi-pop tr.nlt-red td:last-child{color:#ff6b6b;font-weight:600}
+#kpi-pop tr.nlt-amber td:last-child{color:#ffb020;font-weight:600}

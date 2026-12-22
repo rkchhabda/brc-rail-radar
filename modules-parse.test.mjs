@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 
-const FILES = ['app.js', 'sim.js', 'live.js', 'live-manager.js', 'network-config.js', 'yesterday.js', 'board-loss.js', 'daily-report.js', 'trend.js', 'pf-chart.js', 'station.js', 'live-monitor.js', 'ntes-live.js','delay-trail.js','live-day.js', 'allowances.js']
+const FILES = ['app.js', 'sim.js', 'live.js', 'live-manager.js', 'network-config.js', 'yesterday.js', 'board-loss.js', 'daily-report.js', 'trend.js', 'pf-chart.js', 'station.js', 'live-monitor.js', 'ntes-live.js','delay-trail.js','live-day.js', 'allowances.js', 'nlt.js']
 
 for (const f of FILES) {
   test(`${f} parses as an ES module`, () => {
