@@ -163,3 +163,43 @@ test('day log: stations passed today join the NTES report with actual times', as
   assert.equal(l.report('69190', day - 1), null, 'another run date')
   assert.throws(() => l.addLog({}, tr))
 })
+
+test('day-log fallback keeps departed trains reported after refresh and preserves last known times', () => {
+  const tr = { '69217': { tr_days: { ANND: 0, CBY: 0 } } }
+  const seenAt = '2026-12-20T08:10:00Z'
+  const now = Date.parse('2026-12-20T08:37:00Z')
+  const day = Math.floor((now / 1000 + 19800) / 86400)
+  const l = new NtesLive()
+  l.addLog({ events: [{
+    trainNumber: '69217', station: 'ANND', status: 'Departed',
+    scheduledArrival: null, actualArrival: null,
+    scheduledDeparture: '2026-12-20T13:35+05:30', actualDeparture: '2026-12-20T13:40+05:30',
+    platform: '4', seenAt,
+  }] }, tr)
+  const shifted = l.shift('69217', now)
+  assert.ok(shifted, 'falls back to day log when missing from /api/trains')
+  assert.equal(shifted.delay, 5)
+  assert.equal(shifted.stamp, Date.parse(seenAt))
+  const rep = l.report('69217', day)
+  assert.equal(rep.stamp, Date.parse(seenAt))
+  assert.equal(rep.latest.event, 'departed')
+  assert.equal(rep.rows[0].depObserved, true)
+
+  // Missing actual/expected fields in a follow-up update keep previously known values.
+  const t2 = Date.parse('2026-12-20T08:40:00Z')
+  l.add({ lastSuccessfulSync: new Date(t2).toISOString(), trains: [{
+    trainNumber: '69217', lastStation: 'ANND', scheduledDeparture: '13:35',
+    actualDeparture: '13:40', expectedDeparture: '13:40', delayMinutes: 5,
+    status: 'Departed', updatedAt: new Date(t2).toISOString(),
+  }] }, tr, t2)
+  const t3 = Date.parse('2026-12-20T08:42:00Z')
+  l.add({ lastSuccessfulSync: new Date(t3).toISOString(), trains: [{
+    trainNumber: '69217', lastStation: 'ANND', scheduledDeparture: '13:35',
+    actualDeparture: null, expectedDeparture: null, delayMinutes: 5,
+    status: 'Expected', updatedAt: new Date(t3).toISOString(),
+  }] }, tr, t3)
+  const kept = l.shift('69217', t3)
+  assert.equal(kept.departed, true)
+  assert.equal(kept.actDep, Date.parse('2026-12-20T13:40+05:30'))
+  assert.equal(kept.expDep, Date.parse('2026-12-20T13:40+05:30'))
+})

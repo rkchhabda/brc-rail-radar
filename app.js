@@ -10,7 +10,7 @@ import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS, interchangeRo
 import { DelayTrail } from './delay-trail.js?v=d1'
 import { eventsToReport } from './live-day.js?v=ld1'
 import { allowanceIndex, delayAhead } from './allowances.js?v=al1'
-import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n2'
+import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n4'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
 
@@ -21,7 +21,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const fmtDate = ms => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).format(ms)
 const fmtTime = ms => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(ms)
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const MAJOR = new Set(['ST', 'BH', 'BRC', 'ANND', 'ADI', 'GDA', 'ND', 'AKV', 'KIM', 'MYG', 'PRTN', 'CPN', 'DHG', 'SNSI', 'ET', 'CTD', 'DBO', 'BJU', 'BVC'])
+const MAJOR = new Set(['ST', 'BH', 'BRC', 'ANND', 'ADI', 'GDA', 'ND', 'AKV', 'KIM', 'MYG', 'PRTN', 'CPN', 'DHG', 'SNSI', 'ET', 'CTD', 'DBO', 'BJU', 'BVC', 'ARPR', 'CBY', 'KTNA', 'TDRD', 'EKNR', 'DGFJ', 'PIO', 'GER', 'MDSA', 'VTL'])
 const colorOf = category => classes[trainClass({category})][0]
 const VIEW = new URLSearchParams(location.search)
 const WALL = VIEW.get('view') === 'wall', SAVER = VIEW.has('saver')
@@ -611,12 +611,29 @@ function trainTimingComparison(n) {
     const ahead = est && estCodes.has(r.code)
     const run = runs.get(n), onLeg = run && (r.code === run.leg[1] || r.code === run.leg[2]) ? ' now' : ''
     const pass = r.kind === 'pass' ? ' pass' : ''
-    const arrCell = arrActual !== undefined ? [formatActual(arrActual), r.arr == null && Number.isFinite(actual.delayArr) ? lateHM(actual.delayArr) : diff(arrActual, r.arr)] : ahead && r.arr != null ? [formatEst(est.add(r.arr)), estDiff(r.arr)] : ['—', '—']
-    const depCell = depActual !== undefined ? [formatActual(depActual), r.dep == null && Number.isFinite(actual.delayDep) ? lateHM(actual.delayDep) : diff(depActual, r.dep)] : ahead && r.dep != null ? [formatEst(est.add(r.dep)), estDiff(r.dep)] : ['—', '—']
-    return `<tr class="${stale}${latest}${onLeg}${pass}${ahead && arrActual === undefined && depActual === undefined ? ' est' : ''}"><td><a href="#station=${encodeURIComponent(r.code)}" data-st="${esc(r.code)}">${esc(r.code)}</a></td><td>${formatScheduled(r.arr)}</td><td>${arrCell[0]}</td><td>${arrCell[1]}</td><td>${formatScheduled(r.dep)}</td><td>${depCell[0]}</td><td>${depCell[1]}</td>${allow ? allowCell(r.code) : ''}</tr>`
+    const arrAct = arrActual !== undefined ? formatActual(arrActual) : '—'
+    const arrExp = arrActual === undefined
+      ? (actual?.arr != null ? '~' + formatActual(actual.arr) : ahead && r.arr != null ? formatEst(est.add(r.arr)) : '—')
+      : '—'
+    const arrDelta = arrActual !== undefined
+      ? (r.arr == null && Number.isFinite(actual.delayArr) ? lateHM(actual.delayArr) : diff(arrActual, r.arr))
+      : (actual?.arr != null && r.arr != null ? '~' + diff(actual.arr, r.arr) : ahead && r.arr != null ? estDiff(r.arr) : '—')
+    const depAct = depActual !== undefined ? formatActual(depActual) : '—'
+    const depExp = depActual === undefined
+      ? (actual?.dep != null ? '~' + formatActual(actual.dep) : ahead && r.dep != null ? formatEst(est.add(r.dep)) : '—')
+      : '—'
+    const depDelta = depActual !== undefined
+      ? (r.dep == null && Number.isFinite(actual.delayDep) ? lateHM(actual.delayDep) : diff(depActual, r.dep))
+      : (actual?.dep != null && r.dep != null ? '~' + diff(actual.dep, r.dep) : ahead && r.dep != null ? estDiff(r.dep) : '—')
+    return `<tr class="${stale}${latest}${onLeg}${pass}${ahead && arrActual === undefined && depActual === undefined ? ' est' : ''}"><td><a href="#station=${encodeURIComponent(r.code)}" data-st="${esc(r.code)}">${esc(r.code)}</a></td><td>${formatScheduled(r.arr)}</td><td>${arrAct}</td><td class="exp">${arrExp}</td><td>${arrDelta}</td><td>${formatScheduled(r.dep)}</td><td>${depAct}</td><td class="exp">${depExp}</td><td>${depDelta}</td>${allow ? allowCell(r.code) : ''}</tr>`
   })
   if (!rows.length) return '<p class="hint">No available station comparison.</p>'
-  return `${ntesSummary(report)}<table class="timing-table"><tr><th>Station</th><th>TT Arr</th><th>Act Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Δ</th>${allow ? '<th title="WTT 2026 Engineering Allowance + Traffic Recovery minutes (time a late train can make up)">EA+TR</th>' : ''}</tr>${rows.join('')}</table>${est ? `<p class="hint">~ = timetable time + running delay (${est.prev ? `${est.prev.delay >= 0 ? '+' : ''}${est.prev.delay} min at ${esc(est.prev.code)}, moving to ` : ''}${est.delay >= 0 ? '+' : ''}${est.delay} min${est.atNext ? ', near ' + esc(report.latest.code) + ', next timetabled halt ' + esc(est.rows[est.from].code) : (report.provider === 'ntes' ? ' at ' : ' near ') + esc(report.latest.code)}, ${esc(report.source || 'live report')} ${fmtTime(report.stamp).slice(0, 5)})${est.allow ? ', less the WTT EA+TR time ahead' : ''}. An estimate, not a reported time.</p>` : ''}${report ? '' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
+  const hasMissingActual = report?.provider === 'ntes' && scheduled.some(r => {
+    const actual = scheduled.filter(v => v.code === r.code).length === 1 ? observed.get(r.code) : null
+    return !actual?.arrObserved && !actual?.depObserved
+  })
+  const ntesNote = hasMissingActual ? '<p class="hint">Act shows reported actuals only (NTES polls BRC, ANND, BH, GDA, PRTN, EKNR, ST, ADI). For intermediate halts not yet reported, click <b>Check live report</b> below.</p>' : ''
+  return `${ntesSummary(report)}<table class="timing-table timing-wide"><tr><th>Stn</th><th>TT Arr</th><th>Act Arr</th><th>Exp Arr</th><th>Δ</th><th>TT Dep</th><th>Act Dep</th><th>Exp Dep</th><th>Δ</th>${allow ? '<th title="WTT 2026 Engineering Allowance + Traffic Recovery minutes (time a late train can make up)">EA+TR</th>' : ''}</tr>${rows.join('')}</table>${est ? `<p class="hint">Exp (~) = timetable time + running delay (${est.prev ? `${est.prev.delay >= 0 ? '+' : ''}${est.prev.delay} min at ${esc(est.prev.code)}, moving to ` : ''}${est.delay >= 0 ? '+' : ''}${est.delay} min${est.atNext ? ', near ' + esc(report.latest.code) + ', next timetabled halt ' + esc(est.rows[est.from].code) : (report.provider === 'ntes' ? ' at ' : ' near ') + esc(report.latest.code)}, ${esc(report.source || 'live report')} ${fmtTime(report.stamp).slice(0, 5)}). ${est.allow ? ' Less the WTT EA+TR time ahead.' : ''} Not an actual time.</p>` : ''}${ntesNote}${report ? '' : ntes.sync ? '<p class="hint">No NTES report for this train yet (not on the latest polled boards or day log). Click <b>Check live report</b> below for crowd-sourced Loko timings.</p>' : '<p class="hint">Actual times for today appear after <b>Check live report</b> below. Public records for completed runs arrive the next day: choose <b>Yesterday</b> and click the train to see them.</p>'}`
 }
 
 // ---------------------------------------------------------------- live reports (click only)
@@ -1098,8 +1115,9 @@ async function pollNtes() {
   ntesPoll.running = true; ntesPoll.at = Date.now(); ntesPoll.next = Date.now() + POLL_MS
   try { ntes.add(await fetchTrains(NTES_API), data.trains); ntesPoll.next = nextNtesRead(ntes.sync) }
   catch (err) { ntes.error = err?.message || 'unavailable' } // keep the last delays; they age out by themselves
-  // Stations each train has already passed today; same cycle, so one more request per 2 min.
-  try { if (!ntes.error) ntes.addLog(await fetchDayLog(NTES_API), data.trains) } catch { /* keep the last log */ }
+  // Stations each train has already passed today; same cycle, fetched independently so a transient
+  // /api/trains error never drops already-logged actuals.
+  try { ntes.addLog(await fetchDayLog(NTES_API), data.trains) } catch { /* keep the last log */ }
   finally { ntesPoll.running = false; recordTrail(); renderInterchange() }
   health(); frame(true)
 }
@@ -1253,7 +1271,11 @@ function currentReport(n) {
 }
 function reportStatus(number) {
   const report = currentReport(number)
-  if (!report || report.old) return 'no-report'
+  if (!report) return 'no-report'
+  // NTES boards are up to 90-150 min apart (BRC-GDA, ANND-CBY, PRTN-CTD); keep NTES reports active up to 90 min
+  // to match ntes-live.js FORGET_MS instead of dropping them to no-report at 30 min.
+  const stale = report.provider === 'ntes' ? report.ageMin > 90 : report.old
+  if (stale) return 'no-report'
   if (report.cancelled) return 'cancelled'
   return classifyDelay(report)
 }
