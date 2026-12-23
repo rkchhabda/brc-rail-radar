@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BRC Rail Radar · Public Train Movement Dashboard</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 32 32'%3E%3Crect x='-4' y='-4' width='32' height='32' rx='7' fill='%23123d44'/%3E%3Cpath d='M6 17V6Q6 3 12 3T18 6V17H6ZM7 10H17M9 14h.5M14.5 14h.5M9 17l-4 5M15 17l4 5M7 20H17' fill='none' stroke='%2391f7dd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./app.css?v=2026-12-22T093142_0530">
+<link rel="stylesheet" href="./app.css?v=2026-12-23T064328_0530">
 </head>
 <body>
 <div id="banner" role="status"><span>PUBLIC TIMETABLE</span><b>REPORTS ON REQUEST</b><small>Unofficial information · Not for train control</small><a href="./sm/" style="margin-left:.6rem;color:#91f7dd;font-weight:700;text-decoration:none;border:1px solid #2a5f63;border-radius:4px;padding:1px 6px;font-size:.7rem;">SM App</a></div>
@@ -127,13 +127,6 @@
     <label>Train label mode
       <select id="label-mode"><option value="compact">Compact</option><option value="delay" selected>Number &amp; delay</option><option value="timing">Detailed timing</option></select>
     </label>
-    <label>Speed on map (km/h)
-      <select id="speed-label">
-        <option value="">Off</option>
-        <option value="reported">Last reported section AVG</option>
-        <option value="scheduled">Scheduled section AVG</option>
-      </select>
-    </label>
     <label>Live report settings
       <button id="refresh-live" type="button">Refresh visible reports</button>
     </label>
@@ -165,10 +158,10 @@
     <select id="su-class" aria-label="Service group"><option value="">All services</option></select>
   </div>
   <div class="su-head"><span id="su-coverage"></span><span id="su-key"></span></div>
-  <div id="su-monitor"><span id="su-state"></span><button id="su-next"></button><button id="su-feed" hidden>Local file</button><button id="su-changes" aria-expanded="false">In/out · 10 min</button><span>RT = on time or early / matched · ~ = timetable + running delay · Lost or regained minutes</span></div>
+  <div id="su-monitor"><span id="su-state"></span><button id="su-next"></button><button id="su-feed" hidden>Local file</button><button id="su-changes" aria-expanded="false">In/out · 10 min</button><span>RT = on time or early · ~ = expected after using EA/TR · NLT = not losing time in the Division</span></div>
   <div id="su-log" hidden></div>
   <div id="su-body"></div>
-  <small>Through trains count once in Division. TT and actual refer to the same event. AVG = interval speed in km/h. Unofficial · Not for train control</small>
+  <small>Through trains count once in Division. Last reported = NTES station and time. EA/TR left = engineering allowance + traffic recovery still available before the train leaves the Division. Unofficial · Not for train control</small>
 </dialog>
 <dialog id="perf" aria-label="Section performance"><div class="pbar"><strong>Section performance</strong><select id="pbasis" aria-label="Section basis"><option value="schedule">Scheduled leg</option><option value="observed">Last observed interval</option></select><select id="pgroup" aria-label="Performance section"></select><button id="pclose">Close</button></div><div id="pbody"></div><div class="pbar"><input id="pnumber" list="trainlist" placeholder="Train number" aria-label="Train number" maxlength="5"><button id="phistory">Check delay history</button></div><select hidden id="hstation" aria-label="History station"></select><div id="history" role="status"></div><small>Loko · unofficial passenger reports · Not for train control</small></dialog>
 <dialog id="hub"><div class="hub-top"><strong>Arrivals &amp; departures</strong><button id="hub-close" aria-label="Close station board">✕</button></div>
@@ -198,6 +191,6 @@
   <input type="file" id="pf-files" accept=".xlsx" multiple hidden>
 </section>
 <div id="kpi-pop" hidden role="dialog" aria-label="Trains in this group"></div>
-<script type="module" src="./app.js?v=2026-12-22T093142_0530"></script>
+<script type="module" src="./app.js?v=2026-12-23T064328_0530"></script>
 </body>
 </html>

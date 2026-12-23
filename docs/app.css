@@ -242,7 +242,7 @@ body.wall #right-panel{width:270px}
 .board-title{background:#163447;color:#cae3ef;padding:.18em .65em;display:flex;align-items:center;justify-content:space-between;border-left:.3em solid #55d7bc}
 .board-title button{background:none;border:none;color:#fff;font-weight:750;font-size:1.12em;padding:.08em 0}
 .board-title button:hover{text-decoration:underline}
-.board-cols{display:grid;grid-template-columns:11% 26% 17% 9% 10% 9% 7% 11%;align-items:center;padding:.16em .35em;font-variant-numeric:tabular-nums}
+.board-cols{display:grid;grid-template-columns:9% 19% 20% 8% 18% 11% 15%;align-items:center;padding:.16em .35em;font-variant-numeric:tabular-nums}
 .board-labels{font-size:.9em;background:#112738;color:#b7cdda;font-weight:600}
 .board-run{border-bottom:1px solid #1b3446}
 .board-run:nth-child(even){background:#102637}
@@ -627,3 +627,15 @@ nav#side{width:400px}
 #kpi-pop tr.nlt-amber td:last-child{color:#ffb020;font-weight:600}
 /* One row of 13 tiles: keep the labels on narrower screens, smaller, instead of hiding them. */
 @media (min-width:761px) and (max-width:1300px){.kpis .kpi small{display:block;font-size:.52rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kpis .kpi span{font-size:.95rem}}
+
+/* Supervisor: last reported station, EA/TR left and NLT pills */
+.su-last small,.su-eatr small,.su-nlt small{display:block;font-size:.72em;opacity:.7;line-height:1.1}
+.su-last small.stale{color:#ffb020;opacity:1}
+.su-eatr b{font-size:1.05em}
+#su-body .muted{opacity:.55}
+#su-body .pill{display:inline-block;padding:.08em .5em;border-radius:999px;font-size:.78em;font-weight:600;white-space:nowrap;border:1px solid transparent}
+#su-body .pill.ok{background:#12352b;color:#8ce99a;border-color:#2b6b55}
+#su-body .pill.amber{background:#3a2c0c;color:#ffc94d;border-color:#7a5a12}
+#su-body .pill.red{background:#3d1414;color:#ff8787;border-color:#7d2626}
+#su-body .pill.done{background:#123047;color:#74c0fc;border-color:#25597d}
+#su-body .pill.wait{background:#1d2633;color:#9aa7b8;border-color:#2c3a4d}
