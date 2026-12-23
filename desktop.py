@@ -8,12 +8,18 @@
   BRCRailRadar.exe /p <hwnd> | /c       Windows screen-saver preview / settings
   BRCRailRadar.exe --install-screensaver [--minutes N]   per user, no admin rights
   BRCRailRadar.exe --remove-screensaver
+  BRCRailRadar.exe --refresh-screensaver               after an update: refresh an installed screen saver
   BRCRailRadar.exe --load-data FILE.json [--replace]     add a data feed
   BRCRailRadar.exe --serve [--port N]   local server only (testing, kiosk setups)
   BRCRailRadar.exe --status             print data status
 
 Standard library only. Serves on 127.0.0.1 only. The display uses Microsoft Edge in
 app or kiosk mode with an isolated profile, falling back to the default browser.
+
+The exe carries the public site (docs/, built into site/) and serves it on 127.0.0.1, so it shows the same
+app as https://rkchhabda.github.io/brc-rail-radar/. Live data goes through this host: /api/... is passed
+to the NTES backend (brc-rail-radar.duckdns.org) and /actuals/... (daily records) is read fresh from the
+public site, with the built-in copy as fallback when the PC is offline.
 """
 import argparse
 import ctypes
@@ -29,12 +35,20 @@ from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 APP = "BRC Rail Radar"
-VERSION = "1.5.0"
+VERSION = "2.0.0"
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 DATA = Path(os.environ.get("BRC_DATA_DIR", Path(os.environ.get("LOCALAPPDATA", Path.home())) / "BRC-Rail-Radar"))
 FEEDS = DATA / "feeds"
+SITE = BUNDLE / "site"            # the public site (docs/) built into the exe
+LIVE_API = os.environ.get("BRC_LIVE_API", "https://brc-rail-radar.duckdns.org")
+PAGES = os.environ.get("BRC_PAGES", "https://rkchhabda.github.io/brc-rail-radar")
+MIME = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript",
+        ".json": "application/json", ".txt": "text/plain", ".png": "image/png", ".svg": "image/svg+xml",
+        ".ico": "image/x-icon", ".webmanifest": "application/manifest+json"}
+MAX_REMOTE = 20 * 1024 * 1024
 STATIC = {"/": ("app.html", "text/html"), "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript"),
           "/sim.js": ("sim.js", "text/javascript"), "/live.js": ("live.js", "text/javascript"),
           "/live-manager.js": ("live-manager.js", "text/javascript"), "/network-config.js": ("network-config.js", "text/javascript"),
@@ -71,7 +85,11 @@ def read_json(path):
 
 
 def base_snapshot():
-    """Development database first (if present on this PC), else the snapshot built into the exe."""
+    """The published timetable built into the exe; a development database on this PC only when the exe
+    has none (a -NoData build)."""
+    path = SITE / "snapshot.json"
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8")), "built-in public timetable"
     db = DATA / "brc.sqlite"
     if db.is_file():
         try:
@@ -144,6 +162,27 @@ STORE = Store()
 STARTED = time.time()
 
 
+def site_file(path):
+    """A file of the built-in site for a URL path, or None (never outside the site folder)."""
+    if not SITE.is_dir():
+        return None
+    rel = path.lstrip("/")
+    if rel == "" or rel.endswith("/"):
+        rel += "index.html"
+    root = SITE.resolve()
+    p = (root / rel).resolve()
+    return p if p.is_file() and root in p.parents else None
+
+
+def fetch_remote(url, timeout):
+    req = Request(url, headers={"User-Agent": f"BRCRailRadar/{VERSION}", "Accept": "application/json"})
+    with urlopen(req, timeout=timeout) as r:
+        body = r.read(MAX_REMOTE + 1)
+        if len(body) > MAX_REMOTE:
+            raise ValueError("response too large")
+        return r.status, body, (r.headers.get("Content-Type") or "application/json").split(";")[0]
+
+
 def make_handler(port):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
@@ -153,7 +192,20 @@ def make_handler(port):
                 return self.send_error(403)
             path = urlsplit(self.path).path
             try:
-                if path in ("/api/snapshot", "/snapshot"):
+                if path.startswith("/api/") and path not in ("/api/snapshot", "/api/health"):
+                    # NTES live data: passed to the backend (it allows only the public site in a browser).
+                    try:
+                        status, body, mime = fetch_remote(LIVE_API + self.path, 25)
+                    except Exception:
+                        return self.send_error(502, "Live data unavailable")
+                    return self.reply(status, body, mime)
+                if path.startswith("/actuals/"):
+                    try:
+                        _, body, mime = fetch_remote(PAGES + path, 10)
+                        return self.reply(200, body, mime)
+                    except Exception:
+                        pass   # offline: the copy built into the exe
+                if path in ("/api/snapshot", "/snapshot", "/snapshot.json"):
                     STORE.load()
                     body, mime = STORE.body, "application/json"
                 elif path == "/api/health":
@@ -161,6 +213,9 @@ def make_handler(port):
                     body = json.dumps({"status": "ok", "app": "brc-rail-radar", "version": VERSION,
                                        "uptime_s": round(time.time() - STARTED), **STORE.info}).encode()
                     mime = "application/json"
+                elif site_file(path):
+                    f = site_file(path)
+                    body, mime = f.read_bytes(), MIME.get(f.suffix.lower(), "application/octet-stream")
                 elif path in STATIC:
                     name, mime = STATIC[path]
                     body = (BUNDLE / name).read_bytes()
@@ -168,7 +223,10 @@ def make_handler(port):
                     return self.send_error(404)
             except Exception:
                 return self.send_error(503, "Data unavailable")
-            self.send_response(200)
+            self.reply(200, body, mime)
+
+        def reply(self, status, body, mime):
+            self.send_response(status)
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -250,8 +308,11 @@ def keep_display_on(on):
 
 def run_display(mode):
     server, port = start_server(0)
-    query = {"open": "", "boards": "?view=boards", "wall": "?view=wall", "saver": "?view=wall&saver=1"}[mode]
-    proc = launch(f"http://127.0.0.1:{port}/{query}", mode)
+    query = {"open": "", "boards": "view=boards", "wall": "view=wall", "saver": "view=wall&saver=1"}[mode]
+    # api=: the public site's live data through this host (see the module notes).
+    api = f"api=http://127.0.0.1:{port}" if SITE.is_dir() else ""
+    query = "&".join(q for q in (query, api) if q)
+    proc = launch(f"http://127.0.0.1:{port}/" + (f"?{query}" if query else ""), mode)
     if mode in ("wall", "boards"):
         keep_display_on(True)
     if proc is None:  # default browser: keep serving until the user closes the console/process
@@ -333,6 +394,16 @@ def remove_screensaver():
         active = 1 if prev.get("SCRNSAVE.EXE") else 0
         ctypes.windll.user32.SystemParametersInfoW(0x0011, active, None, 0x03)
     (DATA / "BRCRailRadar.scr").unlink(missing_ok=True)
+
+
+def refresh_screensaver():
+    """After an update, put the new exe in place of an installed screen saver (settings unchanged)."""
+    if not screensaver_installed():
+        return None
+    exe, scr = Path(sys.executable), DATA / "BRCRailRadar.scr"
+    if exe.suffix.lower() == ".exe" and exe.resolve() != scr.resolve():
+        shutil.copy2(exe, scr)
+    return scr
 
 
 def screensaver_installed():
@@ -473,7 +544,8 @@ def main(argv=None):
         return menu()
     ap = argparse.ArgumentParser(prog="BRCRailRadar", description=APP)
     g = ap.add_mutually_exclusive_group()
-    for flag in ("--open", "--boards", "--wall", "--serve", "--status", "--install-screensaver", "--remove-screensaver"):
+    for flag in ("--open", "--boards", "--wall", "--serve", "--status", "--install-screensaver", "--remove-screensaver",
+                 "--refresh-screensaver"):
         g.add_argument(flag, action="store_true")
     g.add_argument("--load-data", metavar="FILE")
     ap.add_argument("--replace", action="store_true", help="with --load-data: remove existing feeds first")
@@ -500,6 +572,9 @@ def main(argv=None):
         return 0
     if a.install_screensaver:
         print("Installed:", install_screensaver(a.minutes))
+        return 0
+    if a.refresh_screensaver:
+        print("Refreshed:", refresh_screensaver())
         return 0
     if a.remove_screensaver:
         remove_screensaver()
