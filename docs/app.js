@@ -10,7 +10,7 @@ import { StationFeeds, refreshAll, REFRESH_STEPS, MIN_INTERVAL_MS, interchangeRo
 import { DelayTrail } from './delay-trail.js?v=d1'
 import { eventsToReport } from './live-day.js?v=ld1'
 import { allowanceIndex, delayAhead } from './allowances.js?v=al1'
-import { nltState, daySummary } from './nlt.js?v=nlt3'
+import { nltState, daySummary, nltPoints, allowanceBetween } from './nlt.js?v=nlt3'
 import { NtesLive, POLL_MS, BACKEND_CYCLE_MS, apiBase, fetchTrains, fetchDayLog, delayedRuns, delayedState } from './ntes-live.js?v=n6'
 import { readChartFile, loadCharts, saveCharts, clearCharts } from './pf-chart.js?v=p1'
 import { stationRows, stationSummary, withPlatforms, platformClashes, divisionStations, occupancy } from './station.js?v=s1'
@@ -318,7 +318,6 @@ function frame(force) {
     const status = reportStatus(n)
     if (status === 'cancelled' || (filter && filter !== status)) runs.delete(n)
   }
-  const speedMode = $('speed-label').value
   const step=28*LABEL, available=mapWidth()-8
   const lanes=Array.from({length:Math.max(1,Math.floor((H-110)/step))},
     (_,i)=>({y:64+i*step,gaps:[[4,available+4]]}))
@@ -380,7 +379,7 @@ function frame(force) {
     const exp = event?.event === 'expected' && (report.rows.findLast(r => r.code === event.code) || report.rows.at(-1))
     const timing = exp ? event.code + ' TT ' + fmtTime(exp.schArr ?? exp.schDep).slice(0,5) + ' EXP ~' + fmtTime(exp.arr ?? exp.dep).slice(0,5)
       : event ? ((report.old ? 'last ' : '') + event.code + ' TT ' + (planned ? fmtTime(planned).slice(0,5) : '—') + ' ACT ' + fmtTime(event.at).slice(0,5)) : 'No report'
-    const extra = speedLabel(it.n,it.r,speedMode)
+    const extra = ''
     const title = it.n + ' · ' + timing + ' · ' + delayText
     const label = (labelMode === 'compact' ? it.n : labelMode === 'timing' ? title : it.n + ' ' + delayText) + extra
     if (labelText.textContent !== label) {
@@ -430,7 +429,7 @@ function frame(force) {
     g.leader.setAttribute('y2',oy*(1-edge))
     g.children[1].setAttribute('transform',`translate(${ox} ${oy}) scale(${LABEL})`)
     const tip = g.querySelector('title')
-    const description = title + (extra ? extra + ' km/h' : '')
+    const description = title
     if (tip.textContent !== description) tip.textContent = description
     const colourMode = $('colour-mode')?.value || 'category'
     if (colourMode === 'punctuality') {
@@ -753,7 +752,7 @@ function renderInfo() {
       <h3>Timing</h3>
       ${trainTimingComparison(n)}
       ${liveSection(n, rows)}
-      ${live && selectedDays.has(n) && selectedDays.get(n) !== suggestedRunDay(n).day ? '' : `<details class="perf"${perfOpen ? ' open' : ''}><summary>Section speed</summary>${performancePanel(n)}</details>`}`
+`
     if (box._content !== content) { box.innerHTML = content; box._content = content }
   } else if (selStation) {
     const c = selStation, s = data.stations[c]
@@ -870,13 +869,6 @@ function bindControls() {
   svg.addEventListener('pointermove', e => { if (!drag) return; dx += e.clientX - drag[0]; dy += e.clientY - drag[1]; drag = [e.clientX, e.clientY]; place() })
   const end = () => { drag = null; svg.classList.remove('drag') }
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end)
-  const speedLabels = $('speed-label')
-  const saved = localStorage.getItem('brc-speed-label')
-  if (['scheduled','reported'].includes(saved)) speedLabels.value = saved
-  speedLabels.onchange = () => {
-    localStorage.setItem('brc-speed-label',speedLabels.value)
-    frame(true)
-  }
   const movement = $('movement-mode')
   const changeMode = () => {
     if (movement.value === 'historical') {
@@ -2644,6 +2636,46 @@ $('su-changes').onclick=()=>{
   $('su-changes').setAttribute('aria-expanded',String(!$('su-log').hidden))
 }
 
+// What the Supervisor shows for one train: where NTES last reported it, its delay now, when it is due at
+// the end of the leg after using the EA/TR on the way, the EA/TR still in hand in the Division, and NLT.
+const NLT_PILL={ok:['ok','On track'],amber:['amber','EA/TR low'],red:['red','Cannot NLT'],nlt:['done','NLT ✓'],lost:['red','Lost time'],waiting:['wait','Not judged']}
+function supervisorFacts(n,l,day0,ms){
+  const rep=live&&runMode==='now'&&NTES_API?currentReport(n):null
+  let last=null
+  if(live&&runMode==='now'&&NTES_API) for(const v of ntes.seen(n,day0)){
+    const dep=v.actDep!=null, at=dep?v.actDep:v.actArr
+    if(at==null||at>ms+60000) continue
+    if(!last||at>last.at) last={code:v.code,at,kind:dep?'dep':'arr',delay:dep&&v.schDep!=null?Math.round((v.actDep-v.schDep)/60000):v.schArr!=null&&v.actArr!=null?Math.round((v.actArr-v.schArr)/60000):null}
+  }
+  const ev=kept(rep)&&!rep.cancelled?rep.latest:null
+  if(ev&&!isForecast(ev)&&ev.at<=ms+60000&&(!last||ev.at>last.at)) last={code:ev.code,at:ev.at,kind:ev.event==='departed'?'dep':'arr',delay:ev.delay}
+  const delay=ev&&Number.isFinite(ev.delay)?ev.delay:last?.delay??null
+  const rows=trainTimeline(n), allow=allowances.get(n)
+  const pts=rows.length?nltPoints(rows,data?.meta?.outside||[],data.trains[n]?.origin||null):null
+  let at=last?rows.findIndex(r=>r.code===last.code):-1
+  if(at<0&&pts) at=Math.max(pts.entry.index,0)
+  const total=pts?allowanceBetween(rows,allow,pts.entry.index,pts.exit.index):0
+  const left=pts?allowanceBetween(rows,allow,Math.max(at,pts.entry.index),pts.exit.index):0
+  // Due at the leg's end: timetable there + delay now, less the EA/TR before it.
+  const j=rows.findIndex((r,i)=>i>=Math.max(at,0)&&r.code===l[2])
+  const tt=j>=0?rows[j].arr??rows[j].dep:null
+  const ttMs=tt!=null?(tt-19800)*1000:((day0*DAY+l[4])-IST_OFFSET)*1000
+  const expDelay=delay!=null&&j>=0?delayAhead(rows,allow,Math.max(at,0),Math.max(0,delay),j):delay!=null?Math.max(0,delay):null
+  const nlt=nltFor(n)
+  return {last,delay,next:l[2],ttMs,expMs:expDelay!=null?ttMs+expDelay*60000:null,expDelay,total,left,nlt,cancelled:!!rep?.cancelled}
+}
+function factCells(f,format,ms){
+  const ago=f.last?Math.max(0,Math.round((ms-f.last.at)/60000)):null
+  const lastText=f.cancelled?'Cancelled':f.last?`<b>${esc(f.last.code)}</b> ${f.last.kind} ${format(f.last.at)}<small class="${ago>60?'stale':''}">${ago<1?'now':ago<60?ago+' min ago':Math.floor(ago/60)+'h '+(ago%60)+'m ago'}</small>`:'<span class="muted">No report yet</span>'
+  const delta=f.delay==null?'':f.delay<=0?'rt':f.delay<=10?'minor':f.delay<=30?'late':'severe'
+  const nextText=`<b>${esc(f.next)}</b> ${format(f.ttMs)}${f.expMs!=null&&f.expDelay>0?' <span class="'+(f.expDelay<=10?'minor':f.expDelay<=30?'late':'severe')+'">→ ~'+format(f.expMs)+'</span>':f.expMs!=null?' <span class="rt">RT</span>':''}`
+  const eatr=f.total?`<b>${f.left}</b><small>of ${f.total} min</small>`:'<span class="muted">—</span>'
+  const st=f.nlt?.status, [cls,word]=NLT_PILL[st]||['wait','—']
+  const tip=!f.nlt?'Division NLT not judged':st==='waiting'?f.nlt.reason||'Not judged yet':f.nlt.inHand!=null?`Received ${lateHM(f.nlt.entryDelay)} at ${f.nlt.entry.code} · ${f.nlt.inHand} min in hand before ${f.nlt.exit.code}`:f.nlt.lost!=null?`Received ${lateHM(f.nlt.entryDelay)} · handed over ${lateHM(Math.max(0,f.nlt.exitDelay))} at ${f.nlt.exit.code}`:''
+  const hand=f.nlt?.inHand!=null?`<small>${f.nlt.inHand>=0?f.nlt.inHand+' in hand':(-f.nlt.inHand)+' short'}</small>`:''
+  return {last:lastText,delta,signed:f.delay==null?'—':lateHM(f.delay),next:nextText,eatr,nlt:`<span class="pill ${cls}" title="${esc(tip)}">${word}</span>${hand}`}
+}
+
 // A dated service can span boards. The division count is taken before projection.
 function fourBoards(buckets,dir){
   return MONITORING_GROUPS.map(g=>{
@@ -2659,26 +2691,24 @@ function fourBoards(buckets,dir){
     return `<article class="board-panel" data-panel="${g.id}">
       <div class="board-title"><button data-focus="${g.id}" title="${esc(g.description)} · Open full board"><span class="board-code">${g.name.split(" ")[0]}</span> Board ›</button>
         <span>${all.length} scheduled · ${all.filter(r=>r.reported).length} reported · ${boardRT(all)}</span></div>
-      <div class="board-cols board-labels"><span>Train</span><span>Leg · TT end</span><span>Last event</span><span>TT</span><span>Actual</span><span>Δ min</span><span>AVG</span><span>Report</span></div>
+      <div class="board-cols board-labels"><span>Train</span><span>Leg · TT end</span><span>Last reported</span><span>Δ now</span><span title="End of the leg: timetable, and expected after using the EA/TR on the way">Next · expected</span><span title="Engineering allowance + traffic recovery still available before the train leaves the Division">EA/TR left</span><span title="Division punctuality: not losing time between receipt and hand-over">NLT</span></div>
       ${lists}</article>`
   }).join('')
 }
 
-function compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups,actualText}){
+function compactTrain({l,key,color,label,format,day0,groups,facts,ms}){
   const leg=l[1]+'→'+l[2]
   const plan=format(((day0*DAY+l[4])-IST_OFFSET)*1000)
-  const delta=diff==null?'':diff<=0?'rt':diff<=10?'minor':diff<=30?'late':'severe'
-  const status=event?(isForecast(event)?nearText(event):event.code+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr'))+(e?.failed?' · cached':''):reason
-  const recovery=last?Math.round(last.recovery/60):0
-  const trend=recovery?'<small class="'+(recovery>0?'rt':'severe')+'">'+(recovery>0?'Regained ':'Lost ')+Math.abs(recovery)+'</small>':''
+  const c=factCells(facts,format,ms)
   const detail=label+' · '+leg+' · '+groupText(groups)
   return `<div class="board-cols board-run">
     <button data-sel="${esc(key)}" style="background:${color}" title="${esc(detail)}">${esc(l[0])}</button>
-    <span title="${esc(detail)}">${esc(leg)} ${plan}${trend}</span>
-    <span title="${esc(status)}${report?' · Updated '+format(report.stamp):''}">${esc(status)}</span>
-    <span>${format(scheduled)}</span><span>${actualText}</span><strong class="${delta}">${signed}</strong>
-    <span title="${last?esc(last.a+'–'+last.b)+' · '+format(last.at)+' · km/h':'No matched interval'}">${last?.avg!=null?Math.round(last.avg):'—'}</span>
-    ${live&&!feed?`<button data-query="${esc(key)}" aria-label="Check report for ${esc(l[0])}" ${e?.status==='loading'?'disabled':''}>Check</button>`:'<span>—</span>'}</div>`
+    <span title="${esc(detail)}">${esc(leg)} ${plan}</span>
+    <span class="su-last">${c.last}</span>
+    <strong class="${c.delta}">${c.signed}</strong>
+    <span>${c.next}</span>
+    <span class="su-eatr">${c.eatr}</span>
+    <span class="su-nlt">${c.nlt}</span></div>`
 }
 
 // Round the viewport down to complete rows when the direction list overflows.
@@ -2752,40 +2782,36 @@ function renderSupervisor(){
     candidates.push({n,key,premium:cls==='premium',delay:diff??(report?.old?report.latest?.delay:null),
       tried:attempts.get(key)||e?.at,blocked:e?.status==='loading'||(report&&!report.old&&(report.cancelled||report.diverted))})
     const signed=diff==null?'—':lateHM(diff)
-    const service=event && legs.filter(x=>x[0]===n && x[13]===l[13])
-    const matched=event && performanceFor(service,distances,report,day0).latest
-    const last=matched && ms-matched.at<=1800000?matched:null
-    if(event) covered++
     const format=t=>{
       if(!t) return '—'
       const offset=istParts(t).day-day
       return fmtTime(t).slice(0,5)+(offset?' ('+(offset>0?'+':'')+offset+'d)':'')
     }
-    const actualText=actualAt?format(actualAt):estimateAt?'~'+format(estimateAt):'—'
     const [color,label]=classes[cls]
+    const facts=supervisorFacts(n,l,day0,ms)
+    if(facts.last) covered++
     if(grid){
-      const compact=compactTrain({l,key,color,label,format,day0,scheduled,event,matching,dep,reason,diff,signed,last,report,e,groups,actualText})
-      buckets[direction].push({compact,groups,diff,reported:!!event,start:day0*DAY+l[3]})
+      const compact=compactTrain({l,key,color,label,format,day0,groups,facts,ms})
+      buckets[direction].push({compact,groups,diff:facts.delay,reported:!!facts.last,start:day0*DAY+l[3]})
       continue
     }
+    const c=factCells(facts,format,ms)
     const formation=composition(n,day0)
     const body=`<tr><td><button data-sel="${esc(key)}" style="background:${color}" title="${esc(label)}">${esc(n)}</button>
       <small>${esc(data.trains[n]?.name||label)}</small></td>
       <td>${esc(l[1])} → ${esc(l[2])}<small>${hms(l[3]).slice(0,5)}–${hms(l[4]).slice(0,5)} · ${groupText(groups)}</small><small>${lineLabel(info)}</small></td>
-      <td>${event?(isForecast(event)?esc(nearText(event)):esc(event.code)+' '+(matching[0]?.stops===false?'pass':dep?'dep':'arr')):esc(reason)}
-      ${report?'<small>Updated '+format(report.stamp)+(report.source&&report.source!=='live'?' · '+esc(report.source):'')+(event?.event==='running'&&event.next?' · next '+esc(event.next):'')+'</small>':''}</td>
-      <td>${format(scheduled)}</td><td>${actualText}</td><td>${signed}</td>
-      <td>${last?.avg!=null?Math.round(last.avg)+'<small>'+esc(last.a)+'–'+esc(last.b)+' · '+format(last.at)+'</small>':'—'}</td>
+      <td class="su-last">${c.last}</td><td><strong class="${c.delta}">${c.signed}</strong></td><td>${c.next}</td>
+      <td class="su-eatr">${c.eatr}</td><td class="su-nlt">${c.nlt}</td>
       <td class="formation">${formation==='—'?'—':'<details><summary>View</summary>'+esc(formation)+'</details>'}</td></tr>`
     buckets[direction].push({body,start:day0*DAY+l[3]})
   }
   changes.update(membership,ms)
   monitorStatus(candidates,Date.now())
-  $('su-coverage').textContent=count+' scheduled · '+covered+' with reported events · '+through+' spanning boards'
+  $('su-coverage').textContent=count+' scheduled · '+covered+' reported by NTES · '+through+' spanning boards'
   const html=grid?fourBoards(buckets,dir):Object.entries(buckets).map(([name,rows])=>{
     if((dir && dir!==name) || (!dir && !rows.length && name==='UNASSIGNED')) return ''
     return `<section data-dir="${name}"><h3>${name==='UNASSIGNED'?'Direction unassigned':name} · ${rows.length}</h3>
-      ${rows.length?`<table><thead><tr><th>Train</th><th>Scheduled leg</th><th>Last event</th><th>TT</th><th>Actual</th><th>Δ min</th><th>AVG</th><th>Coaches</th></tr></thead><tbody>${rows.sort((a,b)=>a.start-b.start).map(x=>x.body).join('')}</tbody></table>`:'<p>No active trains for this selection.</p>'}</section>`
+      ${rows.length?`<table><thead><tr><th>Train</th><th>Scheduled leg</th><th>Last reported</th><th>Δ now</th><th>Next · expected</th><th>EA/TR left</th><th>NLT</th><th>Coaches</th></tr></thead><tbody>${rows.sort((a,b)=>a.start-b.start).map(x=>x.body).join('')}</tbody></table>`:'<p>No active trains for this selection.</p>'}</section>`
   }).join('')
   const box=$('su-body')
   if(box._last!==html){

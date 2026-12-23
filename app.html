@@ -127,13 +127,6 @@
     <label>Train label mode
       <select id="label-mode"><option value="compact">Compact</option><option value="delay" selected>Number &amp; delay</option><option value="timing">Detailed timing</option></select>
     </label>
-    <label>Speed on map (km/h)
-      <select id="speed-label">
-        <option value="">Off</option>
-        <option value="reported">Last reported section AVG</option>
-        <option value="scheduled">Scheduled section AVG</option>
-      </select>
-    </label>
     <label>Live report settings
       <button id="refresh-live" type="button">Refresh visible reports</button>
     </label>
@@ -165,10 +158,10 @@
     <select id="su-class" aria-label="Service group"><option value="">All services</option></select>
   </div>
   <div class="su-head"><span id="su-coverage"></span><span id="su-key"></span></div>
-  <div id="su-monitor"><span id="su-state"></span><button id="su-next"></button><button id="su-feed" hidden>Local file</button><button id="su-changes" aria-expanded="false">In/out · 10 min</button><span>RT = on time or early / matched · ~ = timetable + running delay · Lost or regained minutes</span></div>
+  <div id="su-monitor"><span id="su-state"></span><button id="su-next"></button><button id="su-feed" hidden>Local file</button><button id="su-changes" aria-expanded="false">In/out · 10 min</button><span>RT = on time or early · ~ = expected after using EA/TR · NLT = not losing time in the Division</span></div>
   <div id="su-log" hidden></div>
   <div id="su-body"></div>
-  <small>Through trains count once in Division. TT and actual refer to the same event. AVG = interval speed in km/h. Unofficial · Not for train control</small>
+  <small>Through trains count once in Division. Last reported = NTES station and time. EA/TR left = engineering allowance + traffic recovery still available before the train leaves the Division. Unofficial · Not for train control</small>
 </dialog>
 <dialog id="perf" aria-label="Section performance"><div class="pbar"><strong>Section performance</strong><select id="pbasis" aria-label="Section basis"><option value="schedule">Scheduled leg</option><option value="observed">Last observed interval</option></select><select id="pgroup" aria-label="Performance section"></select><button id="pclose">Close</button></div><div id="pbody"></div><div class="pbar"><input id="pnumber" list="trainlist" placeholder="Train number" aria-label="Train number" maxlength="5"><button id="phistory">Check delay history</button></div><select hidden id="hstation" aria-label="History station"></select><div id="history" role="status"></div><small>Loko · unofficial passenger reports · Not for train control</small></dialog>
 <dialog id="hub"><div class="hub-top"><strong>Arrivals &amp; departures</strong><button id="hub-close" aria-label="Close station board">✕</button></div>
