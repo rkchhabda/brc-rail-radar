@@ -160,6 +160,10 @@ class Store:
 
 STORE = Store()
 STARTED = time.time()
+LAST_HIT = [time.time()]          # the open page asks for live data every 30 s: proof a window still uses us
+# A fixed address per display, so that a window Edge reopens from an earlier session still finds the app.
+PORTS = {"open": 47811, "boards": 47812, "wall": 47813, "saver": 47814}
+IDLE_S = 150                      # stop serving this long after the last request once our window is gone
 
 
 def site_file(path):
@@ -188,6 +192,7 @@ def make_handler(port):
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            LAST_HIT[0] = time.time()
             if self.headers.get("Host") not in hosts:
                 return self.send_error(403)
             path = urlsplit(self.path).path
@@ -306,8 +311,25 @@ def keep_display_on(on):
     ctypes.windll.kernel32.SetThreadExecutionState(flags)
 
 
+def serving(port):
+    """True if a BRC Rail Radar is already serving on this port (another instance)."""
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/api/health", timeout=2) as r:
+            return json.loads(r.read()).get("app") == "brc-rail-radar"
+    except Exception:
+        return False
+
+
 def run_display(mode):
-    server, port = start_server(0)
+    port, server = PORTS[mode], None
+    if serving(port):                       # already running: just open another window on it
+        launch(f"http://127.0.0.1:{port}/" + ("?view=boards" if mode == "boards" else "?view=wall" if mode == "wall" else "")
+               + ("&" if mode in ("boards", "wall") else "?") + f"api=http://127.0.0.1:{port}", mode)
+        return 0
+    try:
+        server, port = start_server(port)
+    except OSError:                         # the port is taken by something else
+        server, port = start_server(0)
     query = {"open": "", "boards": "view=boards", "wall": "view=wall", "saver": "view=wall&saver=1"}[mode]
     # api=: the public site's live data through this host (see the module notes).
     api = f"api=http://127.0.0.1:{port}" if SITE.is_dir() else ""
@@ -328,6 +350,11 @@ def run_display(mode):
                 time.sleep(0.2)
         else:
             proc.wait()
+            # Edge may hand the window to an Edge already running and exit at once: keep serving while
+            # any window still uses this app (it asks for live data every 30 s).
+            LAST_HIT[0] = max(LAST_HIT[0], time.time())
+            while time.time() - LAST_HIT[0] < IDLE_S:
+                time.sleep(5)
     finally:
         kill_tree(proc)
         keep_display_on(False)
