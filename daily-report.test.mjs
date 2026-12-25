@@ -173,8 +173,8 @@ test('CSV: UTF-8 BOM, header, quoted train numbers, rows correspond to lossList'
   assert.ok(lines[0].startsWith('Train,Start,Name,Category,Group,Direction,Board,'))
   assert.ok(lines[0].includes('Exit kind'), 'exit columns present')
   assert.ok(lines[0].includes('In top 10 division losers'))
-  // leading-zero train number quoted as text
-  assert.ok(lines[1].startsWith('"00123",'), 'train number quoted: ' + lines[1])
+  // leading-zero train number as an Excel text formula so zeros survive
+  assert.ok(lines[1].startsWith('="00123",'), 'train number formula: ' + lines[1])
   assert.ok(lines.length >= 2, 'header plus at least one data row')
 })
 
